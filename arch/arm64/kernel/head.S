@@ -83,6 +83,46 @@
 	 *  x21        primary_entry() .. start_kernel()        FDT pointer passed at boot in x0
 	 */
 SYM_CODE_START(primary_entry)
+#ifdef CONFIG_STAR2LTE_RELOCATE_IMAGE
+	/*
+	 * Run from a fixed, 2 MiB-aligned copy of the image. MMU is off, so adrp
+	 * yields physical addresses. x0-x3 (boot arguments) stay untouched; x4-x18
+	 * are scratch.
+	 */
+	adrp	x4, _text			// where S-Boot put us
+	movz	x5, #0x8400, lsl #16		// 0x84000000
+	cmp	x4, x5
+	b.hs	3f				// already there (or above): nothing to do
+	adrp	x6, _edata
+	sub	x6, x6, x4
+	add	x6, x6, #0x1000			// bytes to copy, rounded up to a page
+	add	x10, x4, x6			// source end
+	cmp	x10, x5
+	b.hi	3f				// would overlap the destination: leave it
+	dsb	sy
+	mov	x8, x4
+	mov	x9, x5
+1:	ldp	x11, x12, [x8], #16
+	ldp	x13, x14, [x8], #16
+	ldp	x15, x16, [x8], #16
+	ldp	x17, x18, [x8], #16
+	stp	x11, x12, [x9], #16
+	stp	x13, x14, [x9], #16
+	stp	x15, x16, [x9], #16
+	stp	x17, x18, [x9], #16
+	cmp	x8, x10
+	b.lo	1b
+	dsb	sy
+	ic	iallu
+	dsb	sy
+	isb
+	adrp	x11, primary_entry
+	add	x11, x11, :lo12:primary_entry
+	sub	x11, x11, x4
+	add	x11, x11, x5
+	br	x11				// continue in the copy
+3:
+#endif
 	bl	record_mmu_state
 	bl	preserve_boot_args
 

@@ -1,5 +1,15 @@
 # SPDX-License-Identifier: GPL-2.0-only
 
+config STAR2LTE_RELOCATE_IMAGE
+	bool "Copy the kernel to 0x84000000 before starting (Galaxy S9 bring-up)"
+	help
+	  S-Boot runs the kernel wherever it happened to stage the boot image:
+	  a different, 2 MiB-misaligned (sometimes even 64 KiB-misaligned)
+	  physical address on every boot. 7.3 boots from some of those
+	  addresses and hangs or crashes from others. This option makes the very
+	  first instructions copy the image to a fixed 2 MiB-aligned address and
+	  continue from there. Only for that phone.
+
 config PID_IN_CONTEXTIDR
 	bool "Write the current PID to the CONTEXTIDR register"
 	help
