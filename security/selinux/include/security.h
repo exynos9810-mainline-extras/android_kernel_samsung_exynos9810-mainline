@@ -129,6 +129,9 @@ static inline bool enforcing_enabled(void)
 
 static inline void enforcing_set(bool value)
 {
+	/* Bring-up: S-Boot forces androidboot.selinux=enforcing, so keep it permissive here */
+	if (IS_ENABLED(CONFIG_EXYNOS9810_SELINUX_PERMISSIVE))
+		value = false;
 	WRITE_ONCE(selinux_state.enforcing, value);
 }
 #else

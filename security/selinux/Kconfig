@@ -98,3 +98,11 @@ config SECURITY_SELINUX_DEBUG
 
 		echo -n 'file "security/selinux/*" +p' > \
 			/proc/dynamic_debug/control
+
+config EXYNOS9810_SELINUX_PERMISSIVE
+	bool "Force SELinux permissive (Exynos 9810 bring-up only)"
+	depends on SECURITY_SELINUX_DEVELOP
+	help
+	  Ignores every attempt to enter enforcing mode, because the Samsung
+	  bootloader forces androidboot.selinux=enforcing. Denials are still
+	  logged. Never enable on a shipping build.
