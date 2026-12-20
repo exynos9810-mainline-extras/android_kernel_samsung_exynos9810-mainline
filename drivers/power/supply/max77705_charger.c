@@ -40,6 +40,11 @@ static enum power_supply_property max77705_charger_props[] = {
 	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
 };
 
+static enum power_supply_property max77705_monitor_props[] = {
+	POWER_SUPPLY_PROP_ONLINE,
+	POWER_SUPPLY_PROP_STATUS,
+};
+
 static irqreturn_t max77705_aicl_irq(int irq, void *irq_drv_data)
 {
 	struct max77705_charger_data *chg = irq_drv_data;
@@ -202,14 +207,23 @@ static int max77705_get_status(struct max77705_charger_data *chg, int *val)
 {
 	struct regmap *regmap = chg->regmap;
 	unsigned int reg_data, chg_en;
+	int ret;
 
-	regmap_field_read(chg->rfield[MAX77705_CHG_EN], &chg_en);
+	ret = regmap_field_read(chg->rfield[MAX77705_CHG_EN], &chg_en);
+	if (ret)
+		return ret;
 	if (!chg_en) {
-		*val = POWER_SUPPLY_CHARGE_TYPE_NONE;
+		ret = max77705_get_online(regmap, val);
+		if (ret)
+			return ret;
+		*val = *val ? POWER_SUPPLY_STATUS_NOT_CHARGING :
+			      POWER_SUPPLY_STATUS_DISCHARGING;
 		return 0;
 	}
 
-	regmap_read(regmap, MAX77705_CHG_REG_DETAILS_01, &reg_data);
+	ret = regmap_read(regmap, MAX77705_CHG_REG_DETAILS_01, &reg_data);
+	if (ret)
+		return ret;
 	reg_data &= MAX77705_CHG_DTLS;
 
 	switch (reg_data) {
@@ -478,6 +492,22 @@ static const struct power_supply_desc max77705_charger_psy_desc = {
 	.set_property = max77705_set_property,
 };
 
+static const struct power_supply_desc max77705_monitor_psy_desc = {
+	.name = "max77705-charger",
+	.type = POWER_SUPPLY_TYPE_USB,
+	.properties = max77705_monitor_props,
+	.num_properties = ARRAY_SIZE(max77705_monitor_props),
+	.get_property = max77705_chg_get_property,
+};
+
+static irqreturn_t max77705_monitor_irq(int irq, void *data)
+{
+	struct max77705_charger_data *chg = data;
+
+	power_supply_changed(chg->psy_chg);
+	return IRQ_HANDLED;
+}
+
 static void max77705_chgin_isr_work(struct work_struct *work)
 {
 	struct max77705_charger_data *chg =
@@ -603,9 +633,11 @@ static int max77705_charger_probe(struct i2c_client *i2c)
 	struct regmap_irq_chip *chip_desc;
 	struct device *dev;
 	struct regmap_irq_chip_data *irq_data;
+	bool monitor_only;
 	int ret;
 
 	dev = &i2c->dev;
+	monitor_only = device_property_read_bool(dev, "maxim,monitor-only");
 
 	chg = devm_kzalloc(dev, sizeof(*chg), GFP_KERNEL);
 	if (!chg)
@@ -636,7 +668,9 @@ static int max77705_charger_probe(struct i2c_client *i2c)
 	pscfg.fwnode = dev_fwnode(dev);
 	pscfg.drv_data = chg;
 
-	chg->psy_chg = devm_power_supply_register(dev, &max77705_charger_psy_desc, &pscfg);
+	chg->psy_chg = devm_power_supply_register(dev, monitor_only ?
+						  &max77705_monitor_psy_desc :
+						  &max77705_charger_psy_desc, &pscfg);
 	if (IS_ERR(chg->psy_chg))
 		return PTR_ERR(chg->psy_chg);
 
@@ -645,6 +679,18 @@ static int max77705_charger_probe(struct i2c_client *i2c)
 					chip_desc, &irq_data);
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to add irq chip\n");
+
+	if (monitor_only) {
+		ret = devm_request_threaded_irq(dev, regmap_irq_get_virq(irq_data, MAX77705_CHGIN_I),
+						NULL, max77705_monitor_irq, IRQF_ONESHOT,
+						"chgin-irq", chg);
+		if (ret)
+			return ret;
+
+		return devm_request_threaded_irq(dev, regmap_irq_get_virq(irq_data, MAX77705_CHG_I),
+						 NULL, max77705_monitor_irq, IRQF_ONESHOT,
+						 "chg-irq", chg);
+	}
 
 	chg->wqueue = devm_alloc_ordered_workqueue(dev, "%s", 0, dev_name(dev));
 	if (!chg->wqueue)
