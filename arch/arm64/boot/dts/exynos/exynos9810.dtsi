@@ -570,6 +570,31 @@
 			status = "disabled";
 		};
 
+		/* USI wrapper of the PERIC1 USI10 block: hsi2c@10920000 (SW_CONF at 0x1081103c) */
+		usi_peric1_10: usi@1081103c {
+			compatible = "samsung,exynos-usi-v2";
+			reg = <0x1081103c 0x4>;
+			clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_USI10_USI_IPCLKPORT_PCLK>,
+				 <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_RSTNSYNC_CLK_PERIC1_USI10_USI_IPCLKPORT_CLK>;
+			usi_v2_mode = "i2c";
+			status = "disabled";
+		};
+
+		hsi2c_peric1_10: i2c@10920000 {
+			compatible = "samsung,exynos7-hsi2c";
+			reg = <0x10920000 0x1000>;
+			interrupts = <GIC_SPI 436 IRQ_TYPE_LEVEL_HIGH>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_USI10_I2C_IPCLKPORT_IPCLK>,
+				 <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_USI10_I2C_IPCLKPORT_PCLK>;
+			clock-names = "hsi2c", "hsi2c_pclk";
+			samsung,usi-i2c-v2;
+			samsung,scl-clk-stretching;
+			samsung,check-transdone-int;
+			status = "disabled";
+		};
+
 		cmu_fsys0: clock-controller@11000000 {
 			compatible = "samsung,exynos9810-cmu-fsys0";
 			reg = <0x11000000 0x8000>;

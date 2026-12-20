@@ -914,3 +914,176 @@
 	};
 
 };
+
+/*
+ * Camera PMIC S2MPB02 on hsi2c@10920000 (PERIC1 USI10): rails of the rear,
+ * front and OIS modules, and the flash/torch/IR LED driver.
+ */
+&pinctrl_peric1 {
+	hsi2c_peric1_10_bus: hsi2c-peric1-10-bus-pins {
+		samsung,pins = "gpp6-0", "gpp6-1";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+&usi_peric1_10 {
+	status = "okay";
+};
+
+&hsi2c_peric1_10 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&hsi2c_peric1_10_bus>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	camera_pmic: pmic@59 {
+		compatible = "samsung,s2mpb02";
+		reg = <0x59>;
+
+		regulators {
+			s2mpb02_buck1: s2mpb02-buck1 {
+				regulator-name = "VDD_EXT_1P3_PB03";
+				regulator-min-microvolt = <1300000>;
+				regulator-max-microvolt = <1300000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			s2mpb02_buck2: s2mpb02-buck2 {
+				regulator-name = "VDD_EXT_1P3_PB02";
+				regulator-min-microvolt = <1300000>;
+				regulator-max-microvolt = <1300000>;
+			};
+
+			s2mpb02_bb: s2mpb02-bb {
+				regulator-name = "VREG_BOOST_BYP";
+				regulator-min-microvolt = <2600000>;
+				regulator-max-microvolt = <4000000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			s2mpb02_ldo1: s2mpb02-ldo1 {
+				regulator-name = "S2MPB02_LDO1";
+				regulator-min-microvolt = <900000>;
+				regulator-max-microvolt = <900000>;
+			};
+
+			s2mpb02_ldo2: s2mpb02-ldo2 {
+				regulator-name = "S2MPB02_LDO2";
+				regulator-min-microvolt = <1000000>;
+				regulator-max-microvolt = <1000000>;
+			};
+
+			s2mpb02_ldo3: s2mpb02-ldo3 {
+				regulator-name = "VDDD_1.05V_SUB";
+				regulator-min-microvolt = <1000000>;
+				regulator-max-microvolt = <1050000>;
+			};
+
+			s2mpb02_ldo4: s2mpb02-ldo4 {
+				regulator-name = "S2MPB02_LDO4";
+				regulator-min-microvolt = <1200000>;
+				regulator-max-microvolt = <1200000>;
+			};
+
+			s2mpb02_ldo5: s2mpb02-ldo5 {
+				regulator-name = "VDDD_1.05V_VT";
+				regulator-min-microvolt = <1000000>;
+				regulator-max-microvolt = <1050000>;
+			};
+
+			s2mpb02_ldo6: s2mpb02-ldo6 {
+				regulator-name = "VDDIO_1.8V_VT";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			s2mpb02_ldo7: s2mpb02-ldo7 {
+				regulator-name = "VDDIO_1.8V_SUB";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			s2mpb02_ldo8: s2mpb02-ldo8 {
+				regulator-name = "HRM_1.8V_AP";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			s2mpb02_ldo9: s2mpb02-ldo9 {
+				regulator-name = "S2MPB02_LDO9";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-always-on;
+			};
+
+			s2mpb02_ldo10: s2mpb02-ldo10 {
+				regulator-name = "VDDD_1.8V_OIS";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			s2mpb02_ldo11: s2mpb02-ldo11 {
+				regulator-name = "VDDA_2.8V_SUB";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+			};
+
+			s2mpb02_ldo12: s2mpb02-ldo12 {
+				regulator-name = "VDDAF_2.8V_SUB";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+			};
+
+			s2mpb02_ldo13: s2mpb02-ldo13 {
+				regulator-name = "VDDA_2.8V_VT";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+			};
+
+			s2mpb02_ldo14: s2mpb02-ldo14 {
+				regulator-name = "VDDAF_COMMON_CAM";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+			};
+
+			s2mpb02_ldo15: s2mpb02-ldo15 {
+				regulator-name = "VDDD_2.8V_OIS";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+			};
+
+			s2mpb02_ldo16: s2mpb02-ldo16 {
+				regulator-name = "VDDAF_2.8V_VT";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+			};
+
+			s2mpb02_ldo17: s2mpb02-ldo17 {
+				regulator-name = "VDD_GRIP_1P8";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			s2mpb02_ldo18: s2mpb02-ldo18 {
+				regulator-name = "VDD_PROXY_LED_3P3";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+			};
+
+		};
+
+		leds {
+			compatible = "samsung,s2mpb02-leds";
+			samsung,flash-current-step = <12>;
+			samsung,flash-timeout-step = <7>;
+			samsung,torch-current-step = <12>;
+			samsung,torch-timeout-step = <15>;
+			samsung,torch-movie-current-step = <11>;
+		};
+	};
+};
