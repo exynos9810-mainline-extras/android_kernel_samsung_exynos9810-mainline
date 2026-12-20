@@ -183,10 +183,10 @@ static enum hrtimer_restart seclog_recovery_fn(struct hrtimer *t)
 	return HRTIMER_NORESTART;
 }
 
-/* In debug mode a panic also lands in recovery, so the log can be read straight away. */
+/* A panic always lands in recovery, so the log can be read straight away. */
 static int seclog_panic_notify(struct notifier_block *nb, unsigned long action, void *data)
 {
-	if (seclog_pmu && recovery_after) {
+	if (seclog_pmu) {
 		regmap_write(seclog_pmu, PMU_INFORM2, SEC_POWER_RESET);
 		regmap_write(seclog_pmu, PMU_INFORM3, SEC_RESET_REASON_BASE | 0x4);
 	}
