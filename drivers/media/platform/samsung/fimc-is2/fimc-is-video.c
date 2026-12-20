@@ -1156,6 +1156,11 @@ int fimc_is_video_probe(struct fimc_is_video *video,
 	video->vd.ioctl_ops	= ioctl_ops;
 	video->vd.minor		= -1;
 	video->vd.release	= video_device_release;
+	/* the V4L2 core wants the capabilities of the node, not just the querycap handler */
+	video->vd.device_caps	= V4L2_CAP_STREAMING |
+		((vfl_dir == VFL_DIR_RX) ?
+		 (V4L2_CAP_VIDEO_CAPTURE_MPLANE | V4L2_CAP_VIDEO_CAPTURE) :
+		 (V4L2_CAP_VIDEO_OUTPUT_MPLANE | V4L2_CAP_VIDEO_OUTPUT));
 	video->vd.lock		= &video->lock;
 	video_set_drvdata(&video->vd, video);
 
