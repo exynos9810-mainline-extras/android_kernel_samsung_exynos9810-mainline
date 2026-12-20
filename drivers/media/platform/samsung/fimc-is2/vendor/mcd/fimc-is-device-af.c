@@ -113,7 +113,7 @@ int fimc_is_af_i2c_write(struct i2c_client *client ,u8 addr, u8 data)
 
 int fimc_is_af_ldo_enable(char *name, bool on)
 {
-	struct fimc_is_core *core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	struct fimc_is_core *core = fimc_is_get_core();
 	struct regulator *regulator = NULL;
 	struct platform_device *pdev = NULL;
 	int ret = 0;
@@ -207,7 +207,7 @@ int fimc_is_af_power(struct fimc_is_device_af *af_device, bool onoff)
 
 bool fimc_is_check_regulator_status(char *name)
 {
-	struct fimc_is_core *core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	struct fimc_is_core *core = fimc_is_get_core();
 	struct regulator *regulator = NULL;
 	struct platform_device *pdev = NULL;
 	int ret = 0;
@@ -241,7 +241,7 @@ int16_t fimc_is_af_enable(void *device, bool onoff)
 	bool af_regulator = false, io_regulator = false;
 	struct fimc_is_vender_specific *specific;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		err("core is NULL");
 		return -ENODEV;

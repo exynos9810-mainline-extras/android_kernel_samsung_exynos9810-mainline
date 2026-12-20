@@ -2737,7 +2737,7 @@ int fimc_is_ois_set_power_mode(struct v4l2_subdev *subdev)
 		return -EINVAL;
 	}
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		err("core is null");
 		return -EINVAL;
@@ -2928,7 +2928,7 @@ int ois_rumbaS6_probe(struct i2c_client *client)
 	WARN_ON(!fimc_is_dev);
 	WARN_ON(!client);
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		err("core device is not yet probed");
 		ret = -EPROBE_DEFER;

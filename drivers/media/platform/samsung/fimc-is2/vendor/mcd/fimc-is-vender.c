@@ -1606,7 +1606,7 @@ void sensor_pwr_ctrl(struct work_struct *work)
 	struct fimc_is_module_enum *g_module = NULL;
 	struct fimc_is_core *core;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		err("core is NULL");
 		return;

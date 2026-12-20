@@ -261,7 +261,7 @@ int sensor_module_deinit(struct v4l2_subdev *subdev)
 	struct fimc_is_preprocessor *preprocessor = NULL;
 	struct v4l2_subdev *subdev_preprocessor = NULL;
 #ifdef APERTURE_CLOSE_VALUE
-	struct fimc_is_core *core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	struct fimc_is_core *core = fimc_is_get_core();
 #endif
 
 	FIMC_BUG(!subdev);

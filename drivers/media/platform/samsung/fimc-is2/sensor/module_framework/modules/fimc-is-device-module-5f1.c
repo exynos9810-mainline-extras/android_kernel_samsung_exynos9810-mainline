@@ -962,7 +962,7 @@ int sensor_5f1_probe(struct i2c_client *client)
 		return -EPROBE_DEFER;
 	}
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		err("core device is not yet probed");
 		return -EPROBE_DEFER;

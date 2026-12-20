@@ -2116,7 +2116,7 @@ static int cis_3m3_probe(struct i2c_client *client)
 	FIMC_BUG(!client);
 	FIMC_BUG(!fimc_is_dev);
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		probe_info("core device is not yet probed");
 		return -EPROBE_DEFER;

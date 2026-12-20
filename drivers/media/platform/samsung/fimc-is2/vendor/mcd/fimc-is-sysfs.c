@@ -199,7 +199,7 @@ static ssize_t camera_front_sensorid_show(struct device *dev,
 		}
 	}
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	specific = core->vender.private_data;
 
 	dev_info(dev, "%s: E", __func__);
@@ -222,7 +222,7 @@ static ssize_t camera_rear_sensorid_show(struct device *dev,
 		}
 	}
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	specific = core->vender.private_data;
 	dev_info(dev, "%s: E", __func__);
 
@@ -338,7 +338,7 @@ static ssize_t camera_secure_sensorid_show(struct device *dev,
 	struct fimc_is_core *core = NULL;
 	struct fimc_is_vender_specific *specific;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	specific = core->vender.private_data;
 
 	dev_info(dev, "%s: E", __func__);
@@ -361,7 +361,7 @@ static int fimc_is_get_sensor_data(struct device *dev, char *maker, char *name, 
 		return -ENODEV;
 	}
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		dev_err(dev, "%s: core is NULL", __func__);
 		return -EINVAL;
@@ -704,7 +704,7 @@ static ssize_t camera_front_mipi_clock_show(struct device *dev,
 		return -ENODEV;
 	}
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		dev_err(dev, "%s: core is NULL", __func__);
 		return -EINVAL;
@@ -1226,7 +1226,7 @@ static ssize_t camera_rear2_sensorid_show(struct device *dev,
 	struct fimc_is_core *core = NULL;
 	struct fimc_is_vender_specific *specific;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	specific = core->vender.private_data;
 	dev_info(dev, "%s: E", __func__);
 

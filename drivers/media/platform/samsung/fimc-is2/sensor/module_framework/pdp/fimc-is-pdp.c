@@ -725,7 +725,7 @@ static int pdp_probe(struct platform_device *pdev)
 	WARN_ON(!pdev);
 	WARN_ON(!pdev->dev.of_node);
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		probe_err("core device is not yet probed");
 		return -EPROBE_DEFER;
@@ -829,10 +829,11 @@ static const struct of_device_id exynos_fimc_is_pdp_match[] = {
 MODULE_DEVICE_TABLE(of, exynos_fimc_is_pdp_match);
 
 static struct platform_driver pdp_driver = {
+	.probe = pdp_probe,
 	.driver = {
 		.name   = "FIMC-IS-PDP",
 		.owner  = THIS_MODULE,
 		.of_match_table = exynos_fimc_is_pdp_match,
 	}
 };
-builtin_platform_driver_probe(pdp_driver, pdp_probe);
+builtin_platform_driver(pdp_driver);

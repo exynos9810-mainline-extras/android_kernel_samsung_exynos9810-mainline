@@ -234,4 +234,10 @@ const struct fimc_is_v4l2_ctrl_ops *fimc_is_v4l2_get_ctrl_ops(struct v4l2_subdev
 
 #define VFL_TYPE_GRABBER	VFL_TYPE_VIDEO
 
+/*
+ * The probe functions of the sub-drivers run before the core driver has
+ * probed (they are deferred then), when fimc_is_dev is still NULL.
+ */
+#define fimc_is_get_core()	((struct fimc_is_core *)(fimc_is_dev ? dev_get_drvdata(fimc_is_dev) : NULL))
+
 #endif /* FIMC_IS_COMPAT_H */

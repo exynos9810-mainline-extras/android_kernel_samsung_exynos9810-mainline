@@ -87,7 +87,7 @@ int fimc_is_search_sensor_module_with_position(struct fimc_is_device_sensor *dev
 {
 	int ret = 0;
 	u32 mindex, mmax;
-	struct fimc_is_core *core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	struct fimc_is_core *core = fimc_is_get_core();
 	struct fimc_is_vender_specific *priv = core->vender.private_data;
 	struct fimc_is_module_enum *module_enum;
 	u32 sensor_id;
@@ -1428,7 +1428,7 @@ p_err:
 	device->instant_ret = ret;
 }
 
-static int __init fimc_is_sensor_probe(struct platform_device *pdev)
+static int fimc_is_sensor_probe(struct platform_device *pdev)
 {
 	int ret = 0;
 	u32 instance = -1;
@@ -1445,7 +1445,7 @@ static int __init fimc_is_sensor_probe(struct platform_device *pdev)
 		return -EPROBE_DEFER;
 	}
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		err("core is NULL");
 		return -EINVAL;
@@ -1871,7 +1871,7 @@ int fimc_is_sensor_s_input(struct fimc_is_device_sensor *device,
 	int ret_smc = 0;
 #endif
 #endif
-	struct fimc_is_core *core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	struct fimc_is_core *core = fimc_is_get_core();
 	struct fimc_is_vender_specific *priv = core->vender.private_data;
 	struct v4l2_subdev *subdev_module;
 	struct v4l2_subdev *subdev_csi;
@@ -3866,6 +3866,7 @@ static const struct of_device_id exynos_fimc_is_sensor_match[] = {
 MODULE_DEVICE_TABLE(of, exynos_fimc_is_sensor_match);
 
 static struct platform_driver fimc_is_sensor_driver = {
+	.probe = fimc_is_sensor_probe,
 	.driver = {
 		.name	= FIMC_IS_SENSOR_DEV_NAME,
 		.owner	= THIS_MODULE,
@@ -3885,6 +3886,7 @@ static struct platform_device_id fimc_is_sensor_driver_ids[] = {
 MODULE_DEVICE_TABLE(platform, fimc_is_sensor_driver_ids);
 
 static struct platform_driver fimc_is_sensor_driver = {
+	.probe = fimc_is_sensor_probe,
 	.id_table	= fimc_is_sensor_driver_ids,
 	.driver	  = {
 		.name	= FIMC_IS_SENSOR_DEV_NAME,
@@ -3898,8 +3900,7 @@ static int __init fimc_is_sensor_init(void)
 {
 	int ret;
 
-	ret = platform_driver_probe(&fimc_is_sensor_driver,
-		fimc_is_sensor_probe);
+	ret = platform_driver_register(&fimc_is_sensor_driver);
 	if (ret)
 		err("failed to probe %s driver: %d\n",
 			FIMC_IS_SENSOR_DEV_NAME, ret);
