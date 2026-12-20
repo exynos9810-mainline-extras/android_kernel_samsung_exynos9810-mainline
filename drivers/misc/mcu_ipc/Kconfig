@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config MCU_IPC
+	bool "Exynos MCU IPC mailbox (AP <-> CP)"
+	depends on ARCH_EXYNOS
+	help
+	  The mailbox shared by the AP and the modem: 16 interrupts in each
+	  direction and 64 shared registers that carry the status words of
+	  the modem interface.

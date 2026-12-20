@@ -622,4 +622,7 @@ config MAX77705_USBC
 	help
 	  Routes the USB data lines of boards using the MAX77705 (Samsung Galaxy
 	  S9/Note9 family) to the SoC and reports cable attach events.
+
+source "drivers/misc/mcu_ipc/Kconfig"
+
 endmenu
