@@ -1454,6 +1454,13 @@ config REGULATOR_S2DOS05
 	  The S2DOS05 is a companion power management IC for the smart phones.
 	  The S2DOS05 has 4 LDOs and 1 BUCK outputs.
 
+config REGULATOR_S2MPB02
+	tristate "Samsung S2MPB02 camera PMIC regulators"
+	depends on MFD_S2MPB02
+	help
+	  This driver provides support for the 18 LDOs, 2 bucks and the
+	  buck-boost of the Samsung S2MPB02 camera PMIC.
+
 config REGULATOR_EXYNOS9810_S2MPS18
 	bool "Samsung S2MPS18 PMIC on Exynos 9810 (through ACPM)"
 	depends on EXYNOS9810_ACPM && OF
