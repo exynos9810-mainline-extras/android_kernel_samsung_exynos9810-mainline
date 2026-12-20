@@ -14,8 +14,9 @@
  * the bootloader left behind follow the Exynos 9810 7.1 port by Mathias
  * Gluszczynski (kraZey) <admin@krazey.de>.
  *
- * Not ported: dynamic plugin loading, SRAM dump, indirection buffers, the S2D
- * client.
+ * Dynamic plugins (the TMU plugin) are loaded with request_firmware() and
+ * attached over the plugin channel. Not ported: SRAM dump, indirection buffers,
+ * the S2D client.
  */
 
 #include <linux/bits.h>
