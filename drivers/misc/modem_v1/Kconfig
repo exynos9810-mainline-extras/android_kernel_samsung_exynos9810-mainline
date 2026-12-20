@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config SEC_SIPC_MODEM_IF
+	bool "Samsung SIPC modem interface (Exynos9810 Shannon 360 CP)"
+	depends on ARCH_EXYNOS && MCU_IPC && SHM_IPC && EXYNOS9810_CP
+	depends on NET && ARM64
+	help
+	  Interface to the Shannon 360 modem of the Exynos9810 over shared
+	  memory and the MCU IPC mailbox. It exposes the /dev/umts_* character
+	  devices and the rmnet network interfaces that Samsung's cbd and RIL
+	  use, and boots the CP when cbd asks for it.
+
+	  The CP firmware is loaded by cbd from the RADIO partition.
+
+if SEC_SIPC_MODEM_IF
+
+config LINK_DEVICE_NAPI
+	bool "Receive packets of the modem with NAPI polling"
+	default y
+	help
+	  Reduces the interrupt and CPU load when the modem is receiving a
+	  lot of packets.
+
+config MODEM_IF_NET_GRO
+	bool "Generic receive offload for the modem network interfaces"
+	default y
+
+config MODEM_IF_QOS
+	bool "Priority queues for the modem network interfaces"
+	default y
+
+config CP_RAM_LOGGING
+	bool "CP RAM log"
+	default y
+	help
+	  Lets the CP keep its RAM log in the reserved cp-ram-logging region
+	  when the bootloader enabled it (androidboot.cp_reserved_mem=on).
+
+endif
