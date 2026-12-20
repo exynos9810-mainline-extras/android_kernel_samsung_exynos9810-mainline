@@ -595,6 +595,47 @@
 			status = "disabled";
 		};
 
+		/* ISP SysMMUs (the second interrupt of the vendor node is the secure one) */
+		sysmmu_isppre: iommu@16310000 {
+			compatible = "samsung,exynos-sysmmu";
+			reg = <0x16310000 0x9000>;
+			interrupts = <GIC_SPI 342 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu_isppre CLK_GOUT_ISPPRE_SYSMMU_QCH>;
+			clock-names = "sysmmu";
+			power-domains = <&pd_isppre>;
+			#iommu-cells = <0>;
+		};
+
+		sysmmu_isplp: iommu@16450000 {
+			compatible = "samsung,exynos-sysmmu";
+			reg = <0x16450000 0x9000>;
+			interrupts = <GIC_SPI 298 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu_isplp CLK_GOUT_ISPLP_SYSMMU0_QCH>;
+			clock-names = "sysmmu";
+			power-domains = <&pd_isplp>;
+			#iommu-cells = <0>;
+		};
+
+		sysmmu_mcsc: iommu@16470000 {
+			compatible = "samsung,exynos-sysmmu";
+			reg = <0x16470000 0x9000>;
+			interrupts = <GIC_SPI 300 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu_isplp CLK_GOUT_ISPLP_SYSMMU1_QCH>;
+			clock-names = "sysmmu";
+			power-domains = <&pd_isplp>;
+			#iommu-cells = <0>;
+		};
+
+		sysmmu_isphq: iommu@16650000 {
+			compatible = "samsung,exynos-sysmmu";
+			reg = <0x16650000 0x9000>;
+			interrupts = <GIC_SPI 285 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu_isphq CLK_GOUT_ISPHQ_SYSMMU_QCH>;
+			clock-names = "sysmmu";
+			power-domains = <&pd_isphq>;
+			#iommu-cells = <0>;
+		};
+
 		cmu_fsys0: clock-controller@11000000 {
 			compatible = "samsung,exynos9810-cmu-fsys0";
 			reg = <0x11000000 0x8000>;
