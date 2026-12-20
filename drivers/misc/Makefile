@@ -75,3 +75,4 @@ obj-$(CONFIG_INTEL_SSEI)	+= issei/
 obj-$(CONFIG_PKVM_SMC_FILTER)	+= pkvm-smc/
 obj-$(CONFIG_PKVM_IOMMU_TEMPLATE) += pkvm-iommu-temp/
 obj-$(CONFIG_MAX77705_USBC)	+= max77705-usbc.o
+obj-y	+= mcu_ipc/
