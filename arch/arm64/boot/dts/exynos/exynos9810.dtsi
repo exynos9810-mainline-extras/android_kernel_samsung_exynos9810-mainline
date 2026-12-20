@@ -902,6 +902,16 @@
 			status = "disabled";
 		};
 
+		/* AP <-> CP (modem) mailbox */
+		mcu_ipc: mailbox@14170000 {
+			compatible = "samsung,exynos-shd-ipc-mailbox";
+			reg = <0x14170000 0x180>;
+			interrupts = <GIC_SPI 69 IRQ_TYPE_LEVEL_HIGH>;
+			mcu,name = "mcu_ipc_cp";
+			mcu,id = <0>;
+			mcu,irq_affinity_mask = <3>;
+		};
+
 		pinctrl_cmgp: pinctrl@14220000 {
 			compatible = "samsung,exynos9810-pinctrl";
 			reg = <0x14220000 0x1000>;
@@ -917,6 +927,12 @@
 			compatible = "samsung,exynos9810-pinctrl";
 			reg = <0x17c60000 0x1000>;
 		};
+	};
+
+	/* start/stop of the modem (CP) through the PMU */
+	cp_ctrl: cp-control {
+		compatible = "samsung,exynos9810-cp-ctrl";
+		samsung,pmu-syscon = <&pmu_system_controller>;
 	};
 
 	timer {
