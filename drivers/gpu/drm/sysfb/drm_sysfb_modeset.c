@@ -128,6 +128,9 @@ size_t drm_sysfb_build_fourcc_list(struct drm_device *dev,
 	 */
 	static const u32 extra_fourccs[] = {
 		DRM_FORMAT_XRGB8888,
+		/* bring-up: Android RGBA_8888 / RGBX_8888, converted by R/B swap */
+		DRM_FORMAT_ABGR8888,
+		DRM_FORMAT_XBGR8888,
 	};
 	static const size_t extra_nfourccs = ARRAY_SIZE(extra_fourccs);
 
@@ -198,8 +201,48 @@ static void drm_sysfb_memcpy(struct iosys_map *dst, const unsigned int *dst_pitc
 	drm_fb_memcpy(dst, dst_pitch, src, fb, clip);
 }
 
+/* ABGR8888/XBGR8888 -> XRGB8888/ARGB8888 : swap R and B, force opaque alpha */
+static void drm_sysfb_xbgr_to_xrgb(struct iosys_map *dst, const unsigned int *dst_pitch,
+				   const struct iosys_map *src, const struct drm_framebuffer *fb,
+				   const struct drm_rect *clip, struct drm_format_conv_state *state)
+{
+	unsigned int dpitch = dst_pitch ? dst_pitch[0] : drm_rect_width(clip) * 4;
+	unsigned int spitch = fb->pitches[0];
+	unsigned int w = drm_rect_width(clip), h = drm_rect_height(clip), x, y;
+	const u8 *sp = (const u8 *)src[0].vaddr + clip->y1 * spitch + clip->x1 * 4;
+	u8 *dp = dst[0].is_iomem ? NULL : dst[0].vaddr;
+	void __iomem *dio = dst[0].is_iomem ? dst[0].vaddr_iomem : NULL;
+
+	for (y = 0; y < h; y++, sp += spitch) {
+		const u32 *sl = (const u32 *)sp;
+
+		if (dio) {
+			u32 __iomem *dl = (u32 __iomem *)(dio + y * dpitch);
+
+			for (x = 0; x < w; x++) {
+				u32 v = sl[x];
+
+				writel_relaxed(0xff000000 | ((v & 0xff) << 16) | (v & 0xff00) |
+					       ((v >> 16) & 0xff), &dl[x]);
+			}
+		} else {
+			u32 *dl = (u32 *)(dp + y * dpitch);
+
+			for (x = 0; x < w; x++) {
+				u32 v = sl[x];
+
+				dl[x] = 0xff000000 | ((v & 0xff) << 16) | (v & 0xff00) |
+					((v >> 16) & 0xff);
+			}
+		}
+	}
+}
+
 static drm_sysfb_blit_func drm_sysfb_get_blit_func(u32 dst_format, u32 src_format)
 {
+	if ((src_format == DRM_FORMAT_ABGR8888 || src_format == DRM_FORMAT_XBGR8888) &&
+	    (dst_format == DRM_FORMAT_XRGB8888 || dst_format == DRM_FORMAT_ARGB8888))
+		return drm_sysfb_xbgr_to_xrgb;
 	if (src_format == dst_format) {
 		return drm_sysfb_memcpy;
 	} else if (src_format == DRM_FORMAT_XRGB8888) {
