@@ -561,10 +561,40 @@ static int fimc_is_lib_mem_map(struct platform_device *pdev)
 		return -EINVAL;
 	}
 
-	ret = map_kernel_region(rmem->base, LIB_START, LIB_SIZE, PAGE_KERNEL_ROX);
-	if (ret) {
-		probe_err("failed to map the ISP library (%d)", ret);
-		return ret;
+	/*
+	 * Only the code of each library is read-only and executable (the
+	 * loader makes it writable while it loads the binary). What follows
+	 * it in the binary is data, which has to stay writable.
+	 */
+	{
+		static const struct {
+			ulong start;
+			ulong code_size;
+			ulong size;
+		} libs[] = {
+			{ VRA_LIB_ADDR, LIB_VRA_CODE_SIZE, VRA_LIB_SIZE },
+			{ DDK_LIB_ADDR, LIB_ISP_CODE_SIZE, DDK_LIB_SIZE },
+#ifdef USE_RTA_BINARY
+			{ RTA_LIB_ADDR, LIB_RTA_CODE_SIZE, RTA_LIB_SIZE },
+#endif
+		};
+		int i;
+
+		for (i = 0; i < ARRAY_SIZE(libs); i++) {
+			phys_addr_t base = rmem->base + (libs[i].start - LIB_START);
+
+			ret = map_kernel_region(base, libs[i].start,
+						libs[i].code_size, PAGE_KERNEL_ROX);
+			if (!ret)
+				ret = map_kernel_region(base + libs[i].code_size,
+						libs[i].start + libs[i].code_size,
+						libs[i].size - libs[i].code_size,
+						PAGE_KERNEL);
+			if (ret) {
+				probe_err("failed to map the ISP library (%d)", ret);
+				return ret;
+			}
+		}
 	}
 
 	ret = map_kernel_region(rmem->base + (HEAP_START - LIB_START), HEAP_START,
