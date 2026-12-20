@@ -624,5 +624,6 @@ config MAX77705_USBC
 	  S9/Note9 family) to the SoC and reports cable attach events.
 
 source "drivers/misc/mcu_ipc/Kconfig"
+source "drivers/misc/modem_v1/Kconfig"
 
 endmenu
