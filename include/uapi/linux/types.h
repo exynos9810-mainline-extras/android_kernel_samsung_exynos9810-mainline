@@ -16,6 +16,14 @@
 #ifdef __SIZEOF_INT128__
 typedef __signed__ __int128 __s128 __attribute__((aligned(16)));
 typedef unsigned __int128 __u128 __attribute__((aligned(16)));
+#else
+/*
+ * 32-bit userspace (e.g. Android multilib vendor libraries) can end up
+ * including the arm64 uapi headers, which use __u128 for FP/SIMD registers.
+ * Provide a same-sized, same-aligned stand-in so those headers still parse.
+ */
+typedef struct { __s64 v[2]; } __s128 __attribute__((aligned(16)));
+typedef struct { __u64 v[2]; } __u128 __attribute__((aligned(16)));
 #endif
 
 /*
