@@ -39,10 +39,21 @@ struct exynos9810_pd_data {
 	void (*post_off)(struct exynos9810_pd *pd);
 };
 
+/* A block of registers that loses its content when the domain powers down */
+struct exynos9810_pd_save {
+	void __iomem *base;
+	u32 *offsets;
+	u32 *values;
+	int num;
+	bool valid;
+};
+
 struct exynos9810_pd {
 	struct generic_pm_domain genpd;
 	void __iomem *regs;		/* PMU CONFIGURATION/STATUS pair */
 	void __iomem *cmu;		/* clock controller of the block, optional */
+	struct exynos9810_pd_save cmu_save;	/* the clock controller, only the registers listed in the DT */
+	struct exynos9810_pd_save sysreg_save;	/* the system register block, ditto */
 	struct clk_bulk_data *clks;	/* clocks the domain's bus bridges need while it changes state */
 	int num_clks;
 	u32 smc_addr;			/* DTZPC register the secure world restores, 0: none */
@@ -84,6 +95,25 @@ static const struct exynos9810_pd_data g3d_data = {
 	.post_off = g3d_post_off,
 };
 
+static void pd_save_regs(struct exynos9810_pd_save *sv)
+{
+	int i;
+
+	for (i = 0; i < sv->num; i++)
+		sv->values[i] = readl(sv->base + sv->offsets[i]);
+	sv->valid = sv->num;
+}
+
+static void pd_restore_regs(struct exynos9810_pd_save *sv)
+{
+	int i;
+
+	if (!sv->valid)
+		return;
+	for (i = 0; i < sv->num; i++)
+		writel(sv->values[i], sv->base + sv->offsets[i]);
+}
+
 static int pd_wait(struct exynos9810_pd *pd, u32 want)
 {
 	u32 val;
@@ -114,6 +144,9 @@ static int exynos9810_pd_power_on(struct generic_pm_domain *genpd)
 		return ret;
 	}
 
+	pd_restore_regs(&pd->cmu_save);
+	pd_restore_regs(&pd->sysreg_save);
+
 	if (pd->smc_addr) {
 		arm_smccc_smc(SMC_CMD_PREPARE_PD_ONOFF, PD_WAKEUP_PD_DOWN, pd->smc_addr, 0, 0, 0, 0, 0,
 			      &res);
@@ -133,6 +166,9 @@ static int exynos9810_pd_power_off(struct generic_pm_domain *genpd)
 	if (ret)
 		return ret;
 
+	pd_save_regs(&pd->cmu_save);
+	pd_save_regs(&pd->sysreg_save);
+
 	pd_rmw(pd->regs + PD_CONFIG, PD_MASK, 0);
 	ret = pd_wait(pd, 0);
 	clk_bulk_disable_unprepare(pd->num_clks, pd->clks);
@@ -147,6 +183,29 @@ static int exynos9810_pd_power_off(struct generic_pm_domain *genpd)
 	return 0;
 }
 
+/* Map window @idx and read the list of registers of @prop that have to survive a power cycle */
+static int pd_init_save(struct device *dev, struct platform_device *pdev, int idx,
+			const char *prop, struct exynos9810_pd_save *sv)
+{
+	struct resource *res;
+	int num;
+
+	num = of_property_count_u32_elems(dev->of_node, prop);
+	if (num <= 0)
+		return 0;
+
+	res = platform_get_resource(pdev, IORESOURCE_MEM, idx);
+	if (!res)
+		return dev_err_probe(dev, -EINVAL, "%s needs register window %d\n", prop, idx);
+	sv->base = devm_ioremap(dev, res->start, resource_size(res));
+	sv->offsets = devm_kcalloc(dev, num, sizeof(u32), GFP_KERNEL);
+	sv->values = devm_kcalloc(dev, num, sizeof(u32), GFP_KERNEL);
+	if (!sv->base || !sv->offsets || !sv->values)
+		return -ENOMEM;
+	sv->num = num;
+	return of_property_read_u32_array(dev->of_node, prop, sv->offsets, num);
+}
+
 static int exynos9810_pd_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -154,6 +213,7 @@ static int exynos9810_pd_probe(struct platform_device *pdev)
 	struct resource *res;
 	bool is_on;
 	int ret;
+	const char *label;
 
 	pd = devm_kzalloc(dev, sizeof(*pd), GFP_KERNEL);
 	if (!pd)
@@ -174,6 +234,13 @@ static int exynos9810_pd_probe(struct platform_device *pdev)
 			return -ENOMEM;
 	}
 
+	ret = pd_init_save(dev, pdev, 1, "samsung,cmu-save-regs", &pd->cmu_save);
+	if (ret)
+		return ret;
+	ret = pd_init_save(dev, pdev, 2, "samsung,sysreg-save-regs", &pd->sysreg_save);
+	if (ret)
+		return ret;
+
 	pd->num_clks = devm_clk_bulk_get_all(dev, &pd->clks);
 	if (pd->num_clks < 0)
 		return dev_err_probe(dev, pd->num_clks, "clocks\n");
@@ -183,7 +250,10 @@ static int exynos9810_pd_probe(struct platform_device *pdev)
 	if (pd->data && (pd->data->pre_on || pd->data->post_off) && !pd->cmu)
 		return dev_err_probe(dev, -EINVAL, "this domain needs its clock controller\n");
 
-	pd->genpd.name = devm_kasprintf(dev, GFP_KERNEL, "%pOFn", dev->of_node);
+	if (of_property_read_string(dev->of_node, "label", &label))
+		pd->genpd.name = devm_kasprintf(dev, GFP_KERNEL, "%pOFn", dev->of_node);
+	else
+		pd->genpd.name = devm_kstrdup(dev, label, GFP_KERNEL);
 	if (!pd->genpd.name)
 		return -ENOMEM;
 	pd->genpd.power_on = exynos9810_pd_power_on;
@@ -206,6 +276,25 @@ static int exynos9810_pd_probe(struct platform_device *pdev)
 	if (ret) {
 		pm_genpd_remove(&pd->genpd);
 		return ret;
+	}
+
+	/* the parent domain of a chain (ISPPRE -> ISPHQ -> ISPLP) comes from power-domains */
+	if (of_property_present(dev->of_node, "power-domains")) {
+		struct of_phandle_args parent;
+
+		ret = of_parse_phandle_with_args(dev->of_node, "power-domains",
+						 "#power-domain-cells", 0, &parent);
+		if (!ret) {
+			struct of_phandle_args self = { .np = dev->of_node };
+
+			ret = of_genpd_add_subdomain(&parent, &self);
+			of_node_put(parent.np);
+		}
+		if (ret) {
+			of_genpd_del_provider(dev->of_node);
+			pm_genpd_remove(&pd->genpd);
+			return dev_err_probe(dev, ret, "parent domain\n");
+		}
 	}
 	dev_info(dev, "%s is %s\n", pd->genpd.name, is_on ? "on" : "off");
 	return 0;
