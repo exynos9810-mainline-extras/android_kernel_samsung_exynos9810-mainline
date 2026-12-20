@@ -309,6 +309,17 @@ source "drivers/gpu/drm/atmel-hlcdc/Kconfig"
 source "drivers/gpu/drm/bridge/Kconfig"
 source "drivers/gpu/drm/etnaviv/Kconfig"
 source "drivers/gpu/drm/exynos/Kconfig"
+
+config DRM_EXYNOS9810_DECON
+	bool "Exynos 9810 DECON command-mode display"
+	depends on DRM=y && ARCH_EXYNOS && OF && DMA_CMA
+	select DRM_KMS_HELPER
+	select DRM_GEM_DMA_HELPER
+	depends on BACKLIGHT_CLASS_DEVICE
+	help
+	  Enable atomic primary-plane scanout on Exynos 9810 DECON-F and DPP G0.
+	  The initial driver takes over the command-mode DSIM pipeline configured
+	  by the bootloader.
 source "drivers/gpu/drm/fsl-dcu/Kconfig"
 source "drivers/gpu/drm/gma500/Kconfig"
 source "drivers/gpu/drm/gud/Kconfig"

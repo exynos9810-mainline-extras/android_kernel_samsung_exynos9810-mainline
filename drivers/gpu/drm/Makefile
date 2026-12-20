@@ -189,6 +189,8 @@ obj-$(CONFIG_DRM_VKMS)	+= vkms/
 obj-$(CONFIG_DRM_NOUVEAU) +=nouveau/
 # nova-drm is built from drivers/gpu/Makefile together with nova-core.
 obj-$(CONFIG_DRM_EXYNOS) +=exynos/
+exynos9810-drm-y := exynos9810-decon.o exynos9810-dsim-panel.o exynos9810-star-panel.o exynos9810-panel-dimming.o
+obj-$(CONFIG_DRM_EXYNOS9810_DECON) += exynos9810-drm.o
 obj-$(CONFIG_DRM_ROCKCHIP) +=rockchip/
 obj-$(CONFIG_DRM_GMA500) += gma500/
 obj-$(CONFIG_DRM_UDL) += udl/
@@ -257,3 +259,4 @@ quiet_cmd_hdrtest = HDRTEST $(patsubst %.hdrtest,%.h,$@)
 
 $(obj)/%.hdrtest: $(src)/%.h FORCE
 	$(call if_changed_dep,hdrtest)
+CFLAGS_exynos9810-panel-dimming.o += -Wno-missing-prototypes -Wno-missing-variable-declarations -Wno-unused-function
