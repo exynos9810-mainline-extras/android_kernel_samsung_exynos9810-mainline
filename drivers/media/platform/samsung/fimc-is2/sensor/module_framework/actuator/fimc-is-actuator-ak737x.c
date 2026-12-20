@@ -597,7 +597,7 @@ int sensor_ak737x_actuator_probe(struct i2c_client *client)
 	WARN_ON(!fimc_is_dev);
 	WARN_ON(!client);
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		err("core device is not yet probed");
 		ret = -EPROBE_DEFER;

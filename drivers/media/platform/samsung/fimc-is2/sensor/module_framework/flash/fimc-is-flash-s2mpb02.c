@@ -149,7 +149,7 @@ static const struct v4l2_subdev_ops subdev_ops = {
 	.core = &core_ops,
 };
 
-static int __init flash_s2mpb02_probe(struct device *dev, struct i2c_client *client)
+static int flash_s2mpb02_probe(struct device *dev, struct i2c_client *client)
 {
 	int ret = 0;
 	struct fimc_is_core *core;
@@ -167,7 +167,7 @@ static int __init flash_s2mpb02_probe(struct device *dev, struct i2c_client *cli
 
 	dnode = dev->of_node;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		probe_info("core device is not yet probed");
 		ret = -EPROBE_DEFER;
@@ -266,7 +266,7 @@ p_err:
 	return ret;
 }
 
-static int __init flash_s2mpb02_platform_probe(struct platform_device *pdev)
+static int flash_s2mpb02_platform_probe(struct platform_device *pdev)
 {
 	int ret = 0;
 	struct device *dev;
@@ -297,6 +297,7 @@ MODULE_DEVICE_TABLE(of, exynos_fimc_is_sensor_flash_s2mpb02_match);
 
 /* register platform driver */
 static struct platform_driver sensor_flash_s2mpb02_platform_driver = {
+	.probe = flash_s2mpb02_platform_probe,
 	.driver = {
 		.name   = "FIMC-IS-SENSOR-FLASH-S2MPB02-PLATFORM",
 		.owner  = THIS_MODULE,
@@ -308,8 +309,7 @@ static int __init sensor_flash_s2mpb02_init(void)
 {
 	int ret;
 
-	ret = platform_driver_probe(&sensor_flash_s2mpb02_platform_driver,
-				flash_s2mpb02_platform_probe);
+	ret = platform_driver_register(&sensor_flash_s2mpb02_platform_driver);
 	if (ret)
 		err("failed to probe %s driver: %d\n",
 			sensor_flash_s2mpb02_platform_driver.driver.name, ret);

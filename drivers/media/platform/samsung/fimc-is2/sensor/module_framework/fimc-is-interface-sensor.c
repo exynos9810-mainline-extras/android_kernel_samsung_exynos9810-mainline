@@ -2946,7 +2946,7 @@ int get_static_mem(int ctrl_id, void **mem, int *size) {
 }
 
 int get_open_close_hint(int* opening, int* closing) {
-	struct fimc_is_core *core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	struct fimc_is_core *core = fimc_is_get_core();
 
 	*opening = IS_OPENING_HINT_NONE;
 	*closing = IS_CLOSING_HINT_NONE;

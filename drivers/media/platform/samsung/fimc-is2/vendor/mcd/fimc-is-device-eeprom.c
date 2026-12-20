@@ -61,7 +61,7 @@ int sensor_eeprom_probe(struct i2c_client *client)
 	if (!fimc_is_dev)
 		goto probe_defer;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core)
 		goto probe_defer;
 

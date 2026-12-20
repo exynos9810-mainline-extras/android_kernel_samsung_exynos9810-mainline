@@ -1968,7 +1968,7 @@ int fimc_is_video_s_ctrl(struct file *file,
 	case V4L2_CID_IS_OPENING_HINT:
 	{
 		struct fimc_is_core *core;
-		core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+		core = fimc_is_get_core();
 		if (core) {
 			mvinfo("opening hint(%d)\n", device, video, ctrl->value);
 			core->vender.opening_hint = ctrl->value;
@@ -1978,7 +1978,7 @@ int fimc_is_video_s_ctrl(struct file *file,
 	case V4L2_CID_IS_CLOSING_HINT:
 	{
 		struct fimc_is_core *core;
-		core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+		core = fimc_is_get_core();
 		if (core) {
 			mvinfo("closing hint(%d)\n", device, video, ctrl->value);
 			core->vender.closing_hint = ctrl->value;

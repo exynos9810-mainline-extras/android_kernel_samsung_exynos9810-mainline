@@ -175,7 +175,7 @@ static int fimc_is_spi_probe(struct spi_device *device)
 		return -EPROBE_DEFER;
 	}
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		probe_err("core is NULL");
 		ret = -EINVAL;

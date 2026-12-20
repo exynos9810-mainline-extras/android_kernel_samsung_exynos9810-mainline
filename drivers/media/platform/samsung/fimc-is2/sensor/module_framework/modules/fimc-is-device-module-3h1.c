@@ -235,7 +235,7 @@ static int sensor_module_3h1_power_setpin(struct device *dev,
 	return 0;
 }
 
-static int __init sensor_module_3h1_probe(struct platform_device *pdev)
+static int sensor_module_3h1_probe(struct platform_device *pdev)
 {
 	int ret = 0;
 	struct fimc_is_core *core;
@@ -249,7 +249,7 @@ static int __init sensor_module_3h1_probe(struct platform_device *pdev)
 
 	FIMC_BUG(!fimc_is_dev);
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		probe_info("core device is not yet probed");
 		return -EPROBE_DEFER;
@@ -391,6 +391,7 @@ static const struct of_device_id exynos_fimc_is_sensor_module_3h1_match[] = {
 MODULE_DEVICE_TABLE(of, exynos_fimc_is_sensor_module_3h1_match);
 
 static struct platform_driver sensor_module_3h1_driver = {
+	.probe = sensor_module_3h1_probe,
 	.driver = {
 		.name   = "FIMC-IS-SENSOR-MODULE-3H1",
 		.owner  = THIS_MODULE,
@@ -402,8 +403,7 @@ static int __init fimc_is_sensor_module_3h1_init(void)
 {
 	int ret;
 
-	ret = platform_driver_probe(&sensor_module_3h1_driver,
-				sensor_module_3h1_probe);
+	ret = platform_driver_register(&sensor_module_3h1_driver);
 	if (ret)
 		err("failed to probe %s driver: %d\n",
 			sensor_module_3h1_driver.driver.name, ret);

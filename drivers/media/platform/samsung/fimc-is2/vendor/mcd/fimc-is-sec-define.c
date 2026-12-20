@@ -284,7 +284,7 @@ bool fimc_is_sec_check_front_cal_crc32(char *buf)
 	struct fimc_is_core *core;
 	struct fimc_is_vender_specific *specific;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	specific = core->vender.private_data;
 	ret_data = &specific->retention_data;
 	buf32 = (u32 *)buf;
@@ -393,7 +393,7 @@ bool fimc_is_sec_check_rear_cal_crc32(char *buf)
 	struct fimc_is_core *core;
 	struct fimc_is_vender_specific *specific;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	specific = core->vender.private_data;
 	buf32 = (u32 *)buf;
 
@@ -1398,7 +1398,7 @@ key_err:
 int fimc_is_sec_read_eeprom_header(struct device *dev, int position)
 {
 	int ret = 0;
-	struct fimc_is_core *core = dev_get_drvdata(fimc_is_dev);
+	struct fimc_is_core *core = fimc_is_get_core();
 	struct fimc_is_vender_specific *specific;
 	u8 header_version[FIMC_IS_HEADER_VER_SIZE + 1] = {0, };
 	struct i2c_client *client;
@@ -1434,7 +1434,7 @@ int fimc_is_sec_readcal_eeprom(struct device *dev, int position)
 	int ret = 0;
 	char *buf = NULL;
 	int retry = FIMC_IS_CAL_RETRY_CNT;
-	struct fimc_is_core *core = dev_get_drvdata(fimc_is_dev);
+	struct fimc_is_core *core = fimc_is_get_core();
 	struct fimc_is_from_info *finfo = NULL;
 	struct fimc_is_vender_specific *specific = core->vender.private_data;
 	int cal_size = 0;
@@ -1993,7 +1993,7 @@ exit:
 int fimc_is_sec_read_from_header(struct device *dev)
 {
 	int ret = 0;
-	struct fimc_is_core *core = dev_get_drvdata(fimc_is_dev);
+	struct fimc_is_core *core = fimc_is_get_core();
 	u8 header_version[FIMC_IS_HEADER_VER_SIZE + 1] = {0, };
 
 	ret = fimc_is_spi_read(&core->spi0, header_version, FROM_HEADER_VERSION_START_ADDR, FIMC_IS_HEADER_VER_SIZE);
@@ -3704,7 +3704,7 @@ int fimc_is_sec_fw_find(struct fimc_is_core *core)
 
 int fimc_is_sec_run_fw_sel(struct device *dev, int position)
 {
-	struct fimc_is_core *core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	struct fimc_is_core *core = fimc_is_get_core();
 	int ret = 0;
 	struct fimc_is_vender_specific *specific = core->vender.private_data;
 
@@ -3804,7 +3804,7 @@ int fimc_is_sec_fw_sel_eeprom(struct device *dev, int id, bool headerOnly)
 	u8 *read_buf = NULL;
 	u8 *temp_buf = NULL;
 	bool is_ldo_enabled[2];
-	struct fimc_is_core *core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	struct fimc_is_core *core = fimc_is_get_core();
 	struct fimc_is_vender_specific *specific = core->vender.private_data;
 
 	is_ldo_enabled[0] = false;

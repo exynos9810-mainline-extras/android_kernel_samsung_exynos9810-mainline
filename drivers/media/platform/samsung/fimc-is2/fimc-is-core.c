@@ -127,7 +127,7 @@ static int fimc_is_mif_throttling_notifier(struct notifier_block *nb,
 	struct fimc_is_device_sensor *device = NULL;
 	int i;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		err("core is null");
 		goto exit;
@@ -885,7 +885,7 @@ static struct attribute_group fimc_is_debug_attr_group = {
 	.attrs	= fimc_is_debug_entries,
 };
 
-static int __init fimc_is_probe(struct platform_device *pdev)
+static int fimc_is_probe(struct platform_device *pdev)
 {
 	struct exynos_platform_fimc_is *pdata;
 #if defined (ENABLE_IS_CORE) || defined (USE_MCUCTL)
@@ -1406,6 +1406,7 @@ static const struct of_device_id exynos_fimc_is_match[] = {
 MODULE_DEVICE_TABLE(of, exynos_fimc_is_match);
 
 static struct platform_driver fimc_is_driver = {
+	.probe = fimc_is_probe,
 	.shutdown	= fimc_is_shutdown,
 	.driver = {
 		.name	= FIMC_IS_DRV_NAME,
@@ -1417,6 +1418,7 @@ static struct platform_driver fimc_is_driver = {
 
 #else
 static struct platform_driver fimc_is_driver = {
+	.probe = fimc_is_probe,
 	.driver = {
 		.name	= FIMC_IS_DRV_NAME,
 		.owner	= THIS_MODULE,
@@ -1424,7 +1426,7 @@ static struct platform_driver fimc_is_driver = {
 	}
 };
 #endif
-builtin_platform_driver_probe(fimc_is_driver, fimc_is_probe);
+builtin_platform_driver(fimc_is_driver);
 
 MODULE_AUTHOR("Gilyeon im<kilyeon.im@samsung.com>");
 MODULE_DESCRIPTION("Exynos FIMC_IS2 driver");

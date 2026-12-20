@@ -640,7 +640,7 @@ static int fimc_is_fw_share_dump(void)
 	struct fimc_is_core *core = NULL;
 	struct fimc_is_resourcemgr *resourcemgr;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core)
 		goto p_err;
 
@@ -677,7 +677,7 @@ int fimc_is_kernel_log_dump(bool overwrite)
 	unsigned long long when;
 	unsigned long usec;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core)
 		return -EINVAL;
 
@@ -724,7 +724,7 @@ int fimc_is_resource_dump(void)
 	struct fimc_is_device_csi *csi;
 	int i, j, vc;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core)
 		goto exit;
 
@@ -839,7 +839,7 @@ static int fimc_is_reboot_handler(struct notifier_block *nb, ulong l,
 
 	info("%s:++\n", __func__);
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core)
 		goto exit;
 
