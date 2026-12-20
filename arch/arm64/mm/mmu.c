@@ -1039,6 +1039,31 @@ void __init create_pgd_mapping(struct mm_struct *mm, phys_addr_t phys,
 				 pgd_pgtable_alloc_special_mm, flags);
 }
 
+/*
+ * map_kernel_region - map physical memory at a given kernel virtual address
+ *
+ * For binary-only code that cannot be relocated and holds absolute pointers
+ * into itself. The virtual range has to be unused, e.g. the part of the linear
+ * map backed by a no-map reservation. It is mapped with pages, so that the
+ * permissions can be changed later with apply_to_page_range().
+ */
+int map_kernel_region(phys_addr_t phys, unsigned long virt, phys_addr_t size,
+		      pgprot_t prot)
+{
+	int ret;
+
+	if (virt < PAGE_OFFSET || !PAGE_ALIGNED(phys | virt | size))
+		return -EINVAL;
+
+	ret = __create_pgd_mapping(init_mm.pgd, phys, virt, size, prot,
+				   pgd_pgtable_alloc_init_mm,
+				   NO_BLOCK_MAPPINGS | NO_CONT_MAPPINGS);
+	if (!ret)
+		flush_cache_vmap(virt, virt + size);
+
+	return ret;
+}
+
 static void update_mapping_prot(phys_addr_t phys, unsigned long virt,
 				phys_addr_t size, pgprot_t prot)
 {
