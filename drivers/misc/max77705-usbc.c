@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Maxim MAX77705 USB-C controller (UIC) - USB data path and cable detection
+ *
+ * The MAX77705 sits between the USB receptacle and the SoC. Its UIC firmware
+ * handles CC/PD itself and exposes the result through a small register file at
+ * I2C address 0x25. Before the SoC's D+/D- pair is connected to the cable the
+ * "COMMAND_CONTROL1" opcode has to be sent to route the switch to the AP.
+ *
+ * Register/opcode layout derived from the Samsung 4.9 driver
+ * (drivers/muic/max77705-muic.c, drivers/ccic/max77705_usbc.c).
+ */
+#include <linux/bits.h>
+#include <linux/i2c.h>
+#include <linux/interrupt.h>
+#include <linux/mfd/core.h>
+#include <linux/module.h>
+#include <linux/of.h>
+#include <linux/platform_device.h>
+#include <linux/regmap.h>
+
+#define USBC_I2C_ADDR			0x25
+
+#define REG_UIC_HW_REV			0x00
+#define REG_UIC_FW_REV			0x01
+#define REG_UIC_INT			0x02
+#define REG_CC_INT			0x03
+#define REG_PD_INT			0x04
+#define REG_VDM_INT			0x05
+#define REG_USBC_STATUS1		0x06
+#define REG_USBC_STATUS2		0x07
+#define REG_BC_STATUS			0x08
+#define REG_CC_STATUS0			0x0a
+#define REG_CC_STATUS1			0x0b
+#define REG_UIC_INT_M			0x0e
+#define REG_CC_INT_M			0x0f
+#define REG_PD_INT_M			0x10
+#define REG_VDM_INT_M			0x11
+
+#define REG_AP_DATAOUT0			0x21	/* opcode, then up to 31 data bytes */
+#define REG_AP_DATAOUT_END		0x41	/* write 0 to submit a short command */
+#define REG_AP_DATAIN0			0x51	/* response */
+
+#define OP_COMMAND_CONTROL1_WRITE	0x06
+/* switch value: NoBCComp[7] RCPS[6] D+[5:3] D-[2:0]; 1 = USB, 3 = UART, 7 = open */
+#define COM_OPEN			0x3f
+#define COM_USB				0x09
+#define COM_UART			0x9b
+
+#define UIC_INT_APCMDRES		BIT(7)
+#define BC_STATUS_VBUSDET		BIT(7)
+#define BC_STATUS_CHGTYP_MASK		GENMASK(1, 0)
+#define BC_STATUS_PRCHGTYP_MASK		GENMASK(5, 3)
+
+struct max77705_usbc {
+	struct device *dev;
+	struct regmap *map;
+	struct mutex lock;
+	bool path_usb;
+};
+
+static const struct regmap_config max77705_usbc_regmap = {
+	.reg_bits = 8,
+	.val_bits = 8,
+	.max_register = 0x71,
+	.cache_type = REGCACHE_NONE,
+};
+
+static int max77705_usbc_opcode(struct max77705_usbc *u, u8 opcode, const u8 *data, unsigned int len)
+{
+	u8 buf[1 + 31] = { opcode };
+	int ret;
+
+	if (len > 31)
+		return -EINVAL;
+	memcpy(buf + 1, data, len);
+
+	ret = regmap_bulk_write(u->map, REG_AP_DATAOUT0, buf, len + 1);
+	if (ret)
+		return ret;
+	if (len < 31)
+		ret = regmap_write(u->map, REG_AP_DATAOUT_END, 0);
+	return ret;
+}
+
+static int max77705_usbc_set_path(struct max77705_usbc *u, u8 path)
+{
+	int ret = max77705_usbc_opcode(u, OP_COMMAND_CONTROL1_WRITE, &path, 1);
+
+	if (ret)
+		dev_err(u->dev, "path switch to %u failed: %d\n", path, ret);
+	else
+		dev_info(u->dev, "USB path switch %#x -> %s\n", path,
+			 path == COM_USB ? "AP USB" : path == COM_UART ? "AP UART" : "open");
+	return ret;
+}
+
+static void max77705_usbc_report(struct max77705_usbc *u, const char *why, unsigned int uic_int)
+{
+	unsigned int st1 = 0, st2 = 0, bc = 0, cc0 = 0, cc1 = 0;
+
+	regmap_read(u->map, REG_USBC_STATUS1, &st1);
+	regmap_read(u->map, REG_USBC_STATUS2, &st2);
+	regmap_read(u->map, REG_BC_STATUS, &bc);
+	regmap_read(u->map, REG_CC_STATUS0, &cc0);
+	regmap_read(u->map, REG_CC_STATUS1, &cc1);
+
+	dev_info(u->dev, "%s: uic_int %#x status1 %#x status2 %#x bc %#x cc0 %#x cc1 %#x\n",
+		 why, uic_int, st1, st2, bc, cc0, cc1);
+
+	if ((bc & BC_STATUS_VBUSDET) && !u->path_usb) {
+		/* a cable with VBUS is there: hand D+/D- to the SoC's USB controller */
+		if (!max77705_usbc_set_path(u, COM_USB))
+			u->path_usb = true;
+	} else if (!(bc & BC_STATUS_VBUSDET)) {
+		u->path_usb = false;
+	}
+}
+
+static irqreturn_t max77705_usbc_irq(int irq, void *data)
+{
+	struct max77705_usbc *u = data;
+	unsigned int uic_int = 0, dummy;
+
+	mutex_lock(&u->lock);
+	regmap_read(u->map, REG_UIC_INT, &uic_int);	/* read clears */
+	/* the other interrupt registers must be read as well, or the line stays asserted */
+	regmap_read(u->map, REG_CC_INT, &dummy);
+	regmap_read(u->map, REG_PD_INT, &dummy);
+	regmap_read(u->map, REG_VDM_INT, &dummy);
+	max77705_usbc_report(u, "irq", uic_int);
+	mutex_unlock(&u->lock);
+
+	return IRQ_HANDLED;
+}
+
+static int max77705_usbc_probe(struct platform_device *pdev)
+{
+	struct device *dev = &pdev->dev;
+	struct i2c_client *parent = to_i2c_client(dev->parent);
+	struct i2c_client *usbc;
+	struct max77705_usbc *u;
+	unsigned int hw, fw;
+	int irq, ret;
+
+	u = devm_kzalloc(dev, sizeof(*u), GFP_KERNEL);
+	if (!u)
+		return -ENOMEM;
+	u->dev = dev;
+	mutex_init(&u->lock);
+
+	usbc = devm_i2c_new_dummy_device(dev, parent->adapter, USBC_I2C_ADDR);
+	if (IS_ERR(usbc))
+		return dev_err_probe(dev, PTR_ERR(usbc), "cannot create USBC client\n");
+
+	u->map = devm_regmap_init_i2c(usbc, &max77705_usbc_regmap);
+	if (IS_ERR(u->map))
+		return PTR_ERR(u->map);
+
+	ret = regmap_read(u->map, REG_UIC_HW_REV, &hw);
+	if (ret)
+		return dev_err_probe(dev, ret, "UIC not answering at %#x\n", USBC_I2C_ADDR);
+	regmap_read(u->map, REG_UIC_FW_REV, &fw);
+	dev_info(dev, "UIC hw rev %#x fw rev %#x\n", hw, fw);
+
+	/* Only the generic UIC interrupt is of interest; CC/PD/VDM details stay masked for now */
+	regmap_write(u->map, REG_CC_INT_M, 0xff);
+	regmap_write(u->map, REG_PD_INT_M, 0xff);
+	regmap_write(u->map, REG_VDM_INT_M, 0xff);
+	regmap_write(u->map, REG_UIC_INT_M, 0x04);
+
+	irq = platform_get_irq(pdev, 0);
+	if (irq < 0)
+		return irq;
+
+	ret = devm_request_threaded_irq(dev, irq, NULL, max77705_usbc_irq, IRQF_ONESHOT,
+					dev_name(dev), u);
+	if (ret)
+		return dev_err_probe(dev, ret, "cannot request IRQ %d\n", irq);
+
+	/* The cable may already be plugged in (we are most likely booted over USB). */
+	mutex_lock(&u->lock);
+	max77705_usbc_report(u, "probe", 0);
+	mutex_unlock(&u->lock);
+
+	return 0;
+}
+
+static const struct of_device_id max77705_usbc_of_match[] = {
+	{ .compatible = "maxim,max77705-usbc" },
+	{ }
+};
+
+static struct platform_driver max77705_usbc_driver = {
+	.driver = {
+		.name = "max77705-usbc",
+		.of_match_table = max77705_usbc_of_match,
+	},
+	.probe = max77705_usbc_probe,
+};
+builtin_platform_driver(max77705_usbc_driver);
+
+MODULE_DESCRIPTION("Maxim MAX77705 USB-C controller (data path, cable detection)");
+MODULE_LICENSE("GPL");
