@@ -31,6 +31,13 @@ config EXYNOS9810_ACPM
 	  Mailbox/SRAM IPC to the APM firmware that performs DVFS and PMIC
 	  access on the Exynos 9810.
 
+config EXYNOS9810_PD
+	bool "Exynos 9810 local power domains"
+	depends on ARCH_EXYNOS || COMPILE_TEST
+	select PM_GENERIC_DOMAINS
+	default ARCH_EXYNOS && ARM64
+	help
+	  Power domains (G3D, ...) of the Exynos 9810, switched through the PMU.
 
 config EXYNOS_USI
 	tristate "Exynos USI (Universal Serial Interface) driver"
