@@ -15,6 +15,7 @@ obj-$(CONFIG_EXYNOS_REGULATOR_COUPLER) += exynos-regulator-coupler.o
 
 obj-$(CONFIG_SAMSUNG_PM_CHECK)	+= s3c-pm-check.o
 obj-$(CONFIG_EXYNOS9810_ACPM)	+= exynos9810-acpm.o
+obj-$(CONFIG_EXYNOS9810_SECLOG)	+= exynos9810-seclog.o
 obj-$(CONFIG_EXYNOS9810_FLAT_SOC)	+= exynos9810-flat-soc.o
 obj-$(CONFIG_EXYNOS9810_SRPMB)	+= exynos9810-srpmb.o
 obj-$(CONFIG_EXYNOS9810_USI_V2)	+= exynos9810-usi-v2.o

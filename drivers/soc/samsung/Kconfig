@@ -105,6 +105,15 @@ config EXYNOS9810_SRPMB
 	  LDFW) against the UFS RPMB well-known LU. Required for the TEE to
 	  authorize trustlets.
 
+config EXYNOS9810_SECLOG
+	bool "Mirror printk into Samsung's log ring (Galaxy S9 bring-up)"
+	depends on ARM64 && ARCH_EXYNOS
+	help
+	  Writes the kernel log into the debug-snapshot text ring at
+	  0xfda10000 that S-Boot and the vendor 4.9 kernel share, so a 7.3
+	  boot that fails early can be read back as /proc/last_kmsg from a
+	  4.9 recovery. Only for the Galaxy S9 (star2lte) during bring-up.
+
 config EXYNOS9810_FLAT_SOC
 	bool "Register Exynos9810 soc children directly under /sys/devices/platform"
 	depends on ARM64 && ARCH_EXYNOS
