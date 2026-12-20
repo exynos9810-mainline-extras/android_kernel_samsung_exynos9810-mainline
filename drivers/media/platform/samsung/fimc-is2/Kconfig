@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config VIDEO_EXYNOS9810_FIMC_IS2
+	bool "Exynos 9810 FIMC-IS2 camera subsystem"
+	depends on ARCH_EXYNOS && VIDEO_DEV && I2C && SPI && PM && OF
+	depends on COMMON_CLK
+	select MEDIA_CONTROLLER
+	select VIDEOBUF2_DMA_CONTIG
+	select V4L2_FWNODE
+	select FIMC_IS_FEATURES
+	help
+	  Camera subsystem of the Exynos 9810 (CSIS, PDP, 3AA, ISP, MCSC, VRA
+	  and the ISP library) as used on the Galaxy S9 and S9+, ported from the
+	  Samsung 4.9 driver. It keeps the vendor V4L2 interface that the stock
+	  camera HAL uses.
+
+# the configuration switches of the 4.9 driver that its sources test; the
+# S9+ build of that driver had all of them on
+config FIMC_IS_FEATURES
+	bool
+	select FIMC_IS_V6_0_0
+	select EXYNOS_DEVICE_MIPI_CSIS_VER4
+	select CSIS_V5_1
+	select USE_CSI_DMAOUT_FEATURE
+	select CAMERA_PDP
+	select USE_DIRECT_IS_CONTROL
+	select CAMERA_MC_SCALER_VER2_USE
+	select USE_HW_API_COMMON
+	select DCP_V1_0
+	select USE_SENSOR_GROUP
+	select VENDER_MCD
+	select SECURE_CAMERA_USE
+	select SENSOR_RETENTION_USE
+	select OIS_USE
+	select OIS_USE_RUMBA_S6
+	select AF_HOST_CONTROL
+	select CAMERA_EEPROM_SUPPORT_FRONT
+	select TORCH_CURRENT_CHANGE_SUPPORT
+	select USE_SIGNED_BINARY
+	select CAMERA_STAR2
+	select LEDS_IRIS_IRLED_SUPPORT
+
+config FIMC_IS_V6_0_0
+	bool
+
+config EXYNOS_DEVICE_MIPI_CSIS_VER4
+	bool
+
+config CSIS_V5_1
+	bool
+
+config USE_CSI_DMAOUT_FEATURE
+	bool
+
+config CAMERA_PDP
+	bool
+
+config USE_DIRECT_IS_CONTROL
+	bool
+
+config CAMERA_MC_SCALER_VER2_USE
+	bool
+
+config USE_HW_API_COMMON
+	bool
+
+config DCP_V1_0
+	bool
+
+config USE_SENSOR_GROUP
+	bool
+
+config VENDER_MCD
+	bool
+
+config SECURE_CAMERA_USE
+	bool
+
+config SENSOR_RETENTION_USE
+	bool
+
+config OIS_USE
+	bool
+
+config OIS_USE_RUMBA_S6
+	bool
+
+config AF_HOST_CONTROL
+	bool
+
+config CAMERA_EEPROM_SUPPORT_FRONT
+	bool
+
+config TORCH_CURRENT_CHANGE_SUPPORT
+	bool
+
+config USE_SIGNED_BINARY
+	bool
+
+config CAMERA_STAR2
+	bool
+
+config LEDS_IRIS_IRLED_SUPPORT
+	bool
