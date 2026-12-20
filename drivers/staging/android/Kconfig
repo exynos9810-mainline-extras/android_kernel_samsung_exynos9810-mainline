@@ -17,3 +17,12 @@ config ASHMEM_RUST
 
 config ASHMEM_C
 	def_bool ASHMEM && !ASHMEM_RUST
+
+config ION_LEGACY
+	bool "Legacy /dev/ion ABI on dma-buf heaps"
+	depends on DMABUF_HEAPS_SYSTEM
+	select ANDROID_STAGING
+	help
+	  Provides the pre-4.12 handle-based ION ioctl ABI (ALLOC, FREE, SHARE,
+	  MAP, IMPORT, SYNC) backed by the dma-buf system heap, for vendor
+	  userspace that still opens /dev/ion.
