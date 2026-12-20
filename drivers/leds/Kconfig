@@ -802,6 +802,14 @@ config LEDS_MAX77705
 	help
 	  LED driver for MAX77705 PMIC from Maxim Integrated.
 
+config LEDS_S2MPB02
+	tristate "LED support for the Samsung S2MPB02 camera PMIC"
+	depends on MFD_S2MPB02
+	depends on LEDS_CLASS
+	help
+	  Flash, torch and IR LED support of the Samsung S2MPB02. The IR LED
+	  lights the eyes for the iris scanner.
+
 config LEDS_MAX8997
 	tristate "LED support for MAX8997 PMIC"
 	depends on LEDS_CLASS && MFD_MAX8997
