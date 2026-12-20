@@ -96,6 +96,14 @@ config EXYNOS9810_USI_V2
 	  Selects the serial protocol of the Exynos 9810 USI blocks from the
 	  device tree. Needed by the I2C buses of the CMGP block (PMIC, charger).
 
+config EXYNOS9810_FLAT_SOC
+	bool "Register Exynos9810 soc children directly under /sys/devices/platform"
+	depends on ARM64 && ARCH_EXYNOS
+	help
+	  Keeps sysfs paths like /sys/devices/platform/11120000.ufs as on the
+	  vendor kernel, which Android's ueventd relies on for the
+	  /dev/block/platform/<dev>/by-name symlinks. Galaxy S9 (star2lte).
+
 config EXYNOS_REGULATOR_COUPLER
 	bool "Exynos SoC Regulator Coupler" if COMPILE_TEST
 	depends on ARCH_EXYNOS || COMPILE_TEST
