@@ -17,10 +17,36 @@
 OBJCOPYFLAGS_Image :=-O binary -R .note -R .note.gnu.build-id -R .comment -S
 
 targets := Image Image.bz2 Image.gz Image.lz4 Image.lzma Image.lzo \
-	Image.zst Image.xz image.fit
+	Image.zst Image.xz image.fit dt.img Image.samsung
 
 $(obj)/Image: vmlinux FORCE
 	$(call if_changed,objcopy)
+
+# Exynos 9810: Samsung's bootloader wants a DTBH v2 table instead of a plain
+# DTB. Image.samsung is a build container (raw Image + DTBH) that
+# scripts/samsung_bootimg.py unpacks when it builds the boot image. See
+# Documentation/samsung-bootimg.md. Only the DTBs in SAMSUNG_DTBS are used.
+SAMSUNG_PYTHON3 ?= python3
+SAMSUNG_BOOT_PAGESIZE ?= 2048
+SAMSUNG_TEXT_OFFSET ?= 0x80000
+SAMSUNG_DTBS ?= exynos/exynos9810-star2lte.dtb
+samsung_bootimg := $(srctree)/scripts/samsung_bootimg.py
+SAMSUNG_DTB_OBJS := $(addprefix $(obj)/dts/,$(SAMSUNG_DTBS))
+
+quiet_cmd_samsung_dtbh = DTBH    $@
+      cmd_samsung_dtbh = $(SAMSUNG_PYTHON3) $(samsung_bootimg) dtbh \
+	--pagesize $(SAMSUNG_BOOT_PAGESIZE) --output $@ $(SAMSUNG_DTB_OBJS)
+
+quiet_cmd_samsung_bundle = SAMSUNG $@
+      cmd_samsung_bundle = $(SAMSUNG_PYTHON3) $(samsung_bootimg) bundle \
+	--pagesize $(SAMSUNG_BOOT_PAGESIZE) --kernel $(obj)/Image \
+	--dt $(obj)/dt.img --text-offset $(SAMSUNG_TEXT_OFFSET) --output $@
+
+$(obj)/dt.img: $(SAMSUNG_DTB_OBJS) $(samsung_bootimg) FORCE
+	$(call if_changed,samsung_dtbh)
+
+$(obj)/Image.samsung: $(obj)/Image $(obj)/dt.img $(samsung_bootimg) FORCE
+	$(call if_changed,samsung_bundle)
 
 $(obj)/Image.bz2: $(obj)/Image FORCE
 	$(call if_changed,bzip2)

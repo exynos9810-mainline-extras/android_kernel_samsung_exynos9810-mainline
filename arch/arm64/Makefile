@@ -188,6 +188,11 @@ $(BOOT_TARGETS): vmlinux
 Image.%: Image
 	$(Q)$(MAKE) $(build)=$(boot) $(boot)/$@
 
+# Exynos 9810: raw Image + DTBH container, see arch/arm64/boot/Makefile
+SAMSUNG_DTBS ?= exynos/exynos9810-star2lte.dtb
+Image.samsung: vmlinux $(SAMSUNG_DTBS)
+	$(Q)$(MAKE) $(build)=$(boot) $(boot)/$@
+
 ifeq ($(CONFIG_COMPRESSED_INSTALL),y)
  DEFAULT_KBUILD_IMAGE = $(KBUILD_IMAGE)
 else
