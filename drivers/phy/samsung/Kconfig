@@ -91,6 +91,15 @@ config PHY_EXYNOS5_USBDRD
 	  This driver provides PHY interface for USB 3.0 DRD controller
 	  present on Exynos5 SoC series.
 
+config PHY_EXYNOS9810_MIPI
+	tristate "Exynos 9810 MIPI CSIS D-PHY driver"
+	depends on OF && (ARCH_EXYNOS || COMPILE_TEST)
+	select GENERIC_PHY
+	select MFD_SYSCON
+	help
+	  Power isolation and reset control of the MIPI D-PHYs of the camera
+	  interfaces of the Exynos 9810.
+
 config PHY_EXYNOS9810_USBDRD
 	tristate "Exynos 9810 USB DRD PHY driver (high speed only)"
 	depends on (ARCH_EXYNOS && OF) || COMPILE_TEST
