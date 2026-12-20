@@ -113,6 +113,13 @@ config EXYNOS9810_SRPMB
 	  LDFW) against the UFS RPMB well-known LU. Required for the TEE to
 	  authorize trustlets.
 
+config EXYNOS9810_CP
+	bool "Exynos 9810 modem (CP) power and reset control"
+	depends on ARM64 && ARCH_EXYNOS
+	help
+	  Powers the modem on, holds it in reset and releases it through the
+	  PMU and the secure monitor. Used by the modem interface driver.
+
 config EXYNOS9810_SECLOG
 	bool "Mirror printk into Samsung's log ring (Galaxy S9 bring-up)"
 	depends on ARM64 && ARCH_EXYNOS
