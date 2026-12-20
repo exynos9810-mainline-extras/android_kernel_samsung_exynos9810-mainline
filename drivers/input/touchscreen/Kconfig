@@ -1228,6 +1228,16 @@ config TOUCHSCREEN_SIS_I2C
 	  To compile this driver as a module, choose M here: the
 	  module will be called sis_i2c.
 
+config TOUCHSCREEN_SEC_TS
+	tristate "Samsung sec_ts I2C touchscreen controller"
+	depends on I2C
+	help
+	  Say Y here if you have a Samsung "sec_ts" (Y761 class) I2C
+	  touchscreen controller, as found in the Galaxy S9 family.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called sec_ts.
+
 config TOUCHSCREEN_ST1232
 	tristate "Sitronix ST1232 or ST1633 touchscreen controllers"
 	depends on I2C
