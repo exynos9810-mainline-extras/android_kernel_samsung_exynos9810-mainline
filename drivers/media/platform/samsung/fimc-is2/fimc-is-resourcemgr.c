@@ -531,9 +531,10 @@ static int fimc_is_resourcemgr_deinit_dynamic_mem(struct fimc_is_resourcemgr *re
 /*
  * The ISP library (DDK, VRA and RTA) is a flat binary that holds absolute
  * pointers into itself and into its heap, so it has to run at the address it
- * was linked for (LIB_START). That address is inside the linear map, backed by
- * a range of RAM which the device tree reserves with no-map. The linear map
- * leaves it unmapped and it is mapped here, the library with the permissions
+ * was linked for (LIB_START). That address lies in a hole of the linear map
+ * (the S-Boot memory map has a gap there), so nothing else uses it. It is
+ * backed by a range of RAM which the device tree reserves with no-map and is
+ * mapped here, the library with the permissions the loader expects
  * the loader expects (read-only, executable), the heap read/write.
  */
 static int fimc_is_lib_mem_map(struct platform_device *pdev)
@@ -557,12 +558,6 @@ static int fimc_is_lib_mem_map(struct platform_device *pdev)
 
 	if (rmem->size < HEAP_START + HEAP_SIZE - LIB_START) {
 		probe_err("the ISP library memory is too small (%pa)", &rmem->size);
-		return -EINVAL;
-	}
-
-	if ((ulong)__va(rmem->base) != LIB_START) {
-		probe_err("the ISP library memory is at %pa, which is not the address (0x%lx) the library is linked for",
-				&rmem->base, (ulong)LIB_START);
 		return -EINVAL;
 	}
 
