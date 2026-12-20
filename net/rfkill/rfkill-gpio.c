@@ -97,6 +97,7 @@ static int rfkill_gpio_probe(struct platform_device *pdev)
 	const char *name_property;
 	const char *type_property;
 	struct gpio_desc *gpio;
+	bool default_blocked;
 	int ret;
 
 	if (dmi_check_system(rfkill_gpio_deny_table))
@@ -147,11 +148,12 @@ static int rfkill_gpio_probe(struct platform_device *pdev)
 		return -EINVAL;
 	}
 
-	ret = gpiod_direction_output(rfkill->reset_gpio, true);
+	default_blocked = device_property_present(&pdev->dev, "default-blocked");
+	ret = gpiod_direction_output(rfkill->reset_gpio, !default_blocked);
 	if (ret)
 		return ret;
 
-	ret = gpiod_direction_output(rfkill->shutdown_gpio, true);
+	ret = gpiod_direction_output(rfkill->shutdown_gpio, !default_blocked);
 	if (ret)
 		return ret;
 
@@ -161,7 +163,7 @@ static int rfkill_gpio_probe(struct platform_device *pdev)
 	if (!rfkill->rfkill_dev)
 		return -ENOMEM;
 
-	if (device_property_present(&pdev->dev, "default-blocked"))
+	if (default_blocked)
 		rfkill_init_sw_state(rfkill->rfkill_dev, true);
 
 	ret = rfkill_register(rfkill->rfkill_dev);
