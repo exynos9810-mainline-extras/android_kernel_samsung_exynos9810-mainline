@@ -1777,7 +1777,10 @@ static const struct samsung_cmu_info g3d_cmu_info __initconst = {
 };
 
 /* ---- CMU_ISPHQ (0x16600000) ---------------------------------------- */
-#define CLKS_NR_ISPHQ	(2 + 1)
+#define CLKS_NR_ISPHQ	(CLK_GOUT_ISPHQ_SYSMMU_QCH + 1)
+#define QCH_CON_ISPHQ_ISPHQ	0x3020
+#define QCH_CON_ISPHQ_ISPHQ_C2COM	0x3024
+#define QCH_CON_ISPHQ_SYSMMU	0x3030
 
 PNAME(mux_clkcmu_isphq_bus_user_p) = { "oscclk", "clkcmu_isphq_bus" };
 
@@ -1789,16 +1792,46 @@ static const struct samsung_div_clock isphq_div_clks[] __initconst = {
 	DIV(CLK_DIV_CLK_ISPHQ_BUSP, "div_clk_isphq_busp", "mux_clkcmu_isphq_bus_user", 0x1800, 0, 3),
 };
 
+static const struct samsung_gate_clock isphq_gate_clks[] __initconst = {
+	GATE(0, "gout_isphq_isphq_qch_ignore", "mux_clkcmu_isphq_bus_user",
+	     QCH_CON_ISPHQ_ISPHQ, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isphq_isphq_qch_mode", "gout_isphq_isphq_qch_ignore",
+	     QCH_CON_ISPHQ_ISPHQ, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPHQ_ISPHQ_QCH, "gout_isphq_isphq_qch", "gout_isphq_isphq_qch_mode",
+	     QCH_CON_ISPHQ_ISPHQ, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isphq_isphq_c2com_qch_ignore", "mux_clkcmu_isphq_bus_user",
+	     QCH_CON_ISPHQ_ISPHQ_C2COM, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isphq_isphq_c2com_qch_mode", "gout_isphq_isphq_c2com_qch_ignore",
+	     QCH_CON_ISPHQ_ISPHQ_C2COM, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPHQ_ISPHQ_C2COM_QCH, "gout_isphq_isphq_c2com_qch", "gout_isphq_isphq_c2com_qch_mode",
+	     QCH_CON_ISPHQ_ISPHQ_C2COM, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isphq_sysmmu_qch_ignore", "mux_clkcmu_isphq_bus_user",
+	     QCH_CON_ISPHQ_SYSMMU, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isphq_sysmmu_qch_mode", "gout_isphq_sysmmu_qch_ignore",
+	     QCH_CON_ISPHQ_SYSMMU, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPHQ_SYSMMU_QCH, "gout_isphq_sysmmu_qch", "gout_isphq_sysmmu_qch_mode",
+	     QCH_CON_ISPHQ_SYSMMU, 1, CLK_IGNORE_UNUSED, 0),
+};
+
 static const struct samsung_cmu_info isphq_cmu_info __initconst = {
 	.mux_clks	= isphq_mux_clks,
 	.nr_mux_clks	= ARRAY_SIZE(isphq_mux_clks),
 	.div_clks	= isphq_div_clks,
 	.nr_div_clks	= ARRAY_SIZE(isphq_div_clks),
+	.gate_clks	= isphq_gate_clks,
+	.nr_gate_clks	= ARRAY_SIZE(isphq_gate_clks),
 	.nr_clk_ids	= CLKS_NR_ISPHQ,
 };
 
 /* ---- CMU_ISPLP (0x16400000) ---------------------------------------- */
-#define CLKS_NR_ISPLP	(4 + 1)
+#define CLKS_NR_ISPLP	(CLK_GOUT_ISPLP_SYSMMU1_QCH + 1)
+#define QCH_CON_ISPLP_MC_SCALER	0x3038
+#define QCH_CON_ISPLP_ISPLP	0x3030
+#define QCH_CON_ISPLP_VRA	0x3064
+#define QCH_CON_ISPLP_GDC	0x302c
+#define QCH_CON_ISPLP_ISPLP_C2	0x3034
+#define QCH_CON_ISPLP_SYSMMU0	0x305c
+#define QCH_CON_ISPLP_SYSMMU1	0x3060
 
 PNAME(mux_clkcmu_isplp_bus_user_p) = { "oscclk", "clkcmu_isplp_bus" };
 PNAME(mux_clkcmu_isplp_vra_user_p) = { "oscclk", "clkcmu_isplp_vra" };
@@ -1814,16 +1847,73 @@ static const struct samsung_div_clock isplp_div_clks[] __initconst = {
 	DIV(CLK_DIV_CLK_ISPLP_BUSP, "div_clk_isplp_busp", "mux_clkcmu_isplp_bus_user", 0x1800, 0, 3),
 };
 
+static const struct samsung_gate_clock isplp_gate_clks[] __initconst = {
+	GATE(0, "gout_isplp_mc_scaler_qch_ignore", "mux_clkcmu_isplp_bus_user",
+	     QCH_CON_ISPLP_MC_SCALER, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isplp_mc_scaler_qch_mode", "gout_isplp_mc_scaler_qch_ignore",
+	     QCH_CON_ISPLP_MC_SCALER, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPLP_MC_SCALER_QCH, "gout_isplp_mc_scaler_qch", "gout_isplp_mc_scaler_qch_mode",
+	     QCH_CON_ISPLP_MC_SCALER, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isplp_isplp_qch_ignore", "mux_clkcmu_isplp_bus_user",
+	     QCH_CON_ISPLP_ISPLP, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isplp_isplp_qch_mode", "gout_isplp_isplp_qch_ignore",
+	     QCH_CON_ISPLP_ISPLP, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPLP_ISPLP_QCH, "gout_isplp_isplp_qch", "gout_isplp_isplp_qch_mode",
+	     QCH_CON_ISPLP_ISPLP, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isplp_vra_qch_ignore", "mux_clkcmu_isplp_vra_user",
+	     QCH_CON_ISPLP_VRA, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isplp_vra_qch_mode", "gout_isplp_vra_qch_ignore",
+	     QCH_CON_ISPLP_VRA, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPLP_VRA_QCH, "gout_isplp_vra_qch", "gout_isplp_vra_qch_mode",
+	     QCH_CON_ISPLP_VRA, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isplp_gdc_qch_ignore", "mux_clkcmu_isplp_gdc_user",
+	     QCH_CON_ISPLP_GDC, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isplp_gdc_qch_mode", "gout_isplp_gdc_qch_ignore",
+	     QCH_CON_ISPLP_GDC, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPLP_GDC_QCH, "gout_isplp_gdc_qch", "gout_isplp_gdc_qch_mode",
+	     QCH_CON_ISPLP_GDC, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isplp_isplp_c2_qch_ignore", "mux_clkcmu_isplp_bus_user",
+	     QCH_CON_ISPLP_ISPLP_C2, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isplp_isplp_c2_qch_mode", "gout_isplp_isplp_c2_qch_ignore",
+	     QCH_CON_ISPLP_ISPLP_C2, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPLP_ISPLP_C2_QCH, "gout_isplp_isplp_c2_qch", "gout_isplp_isplp_c2_qch_mode",
+	     QCH_CON_ISPLP_ISPLP_C2, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isplp_sysmmu0_qch_ignore", "mux_clkcmu_isplp_bus_user",
+	     QCH_CON_ISPLP_SYSMMU0, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isplp_sysmmu0_qch_mode", "gout_isplp_sysmmu0_qch_ignore",
+	     QCH_CON_ISPLP_SYSMMU0, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPLP_SYSMMU0_QCH, "gout_isplp_sysmmu0_qch", "gout_isplp_sysmmu0_qch_mode",
+	     QCH_CON_ISPLP_SYSMMU0, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isplp_sysmmu1_qch_ignore", "mux_clkcmu_isplp_bus_user",
+	     QCH_CON_ISPLP_SYSMMU1, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isplp_sysmmu1_qch_mode", "gout_isplp_sysmmu1_qch_ignore",
+	     QCH_CON_ISPLP_SYSMMU1, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPLP_SYSMMU1_QCH, "gout_isplp_sysmmu1_qch", "gout_isplp_sysmmu1_qch_mode",
+	     QCH_CON_ISPLP_SYSMMU1, 1, CLK_IGNORE_UNUSED, 0),
+};
+
 static const struct samsung_cmu_info isplp_cmu_info __initconst = {
 	.mux_clks	= isplp_mux_clks,
 	.nr_mux_clks	= ARRAY_SIZE(isplp_mux_clks),
 	.div_clks	= isplp_div_clks,
 	.nr_div_clks	= ARRAY_SIZE(isplp_div_clks),
+	.gate_clks	= isplp_gate_clks,
+	.nr_gate_clks	= ARRAY_SIZE(isplp_gate_clks),
 	.nr_clk_ids	= CLKS_NR_ISPLP,
 };
 
 /* ---- CMU_ISPPRE (0x16200000) ---------------------------------------- */
-#define CLKS_NR_ISPPRE	(2 + 1)
+#define CLKS_NR_ISPPRE	(CLK_GOUT_ISPPRE_PDP_CORE1_QCH + 1)
+#define QCH_CON_ISPPRE_CSIS0	0x3020
+#define QCH_CON_ISPPRE_CSIS1	0x3024
+#define QCH_CON_ISPPRE_CSIS2	0x3028
+#define QCH_CON_ISPPRE_CSIS3	0x302c
+#define QCH_CON_ISPPRE_PDP_DMA	0x3038
+#define QCH_CON_ISPPRE_SYSMMU	0x305c
+#define QCH_CON_ISPPRE_3AA	0x3018
+#define QCH_CON_ISPPRE_3AAM	0x301c
+#define QCH_CON_ISPPRE_PDP_CORE0	0x3030
+#define QCH_CON_ISPPRE_PDP_CORE1	0x3034
 
 PNAME(mux_clkcmu_isppre_bus_user_p) = { "oscclk", "clkcmu_isppre_bus" };
 
@@ -1835,11 +1925,76 @@ static const struct samsung_div_clock isppre_div_clks[] __initconst = {
 	DIV(CLK_DIV_CLK_ISPPRE_BUSP, "div_clk_isppre_busp", "mux_clkcmu_isppre_bus_user", 0x1804, 0, 3),
 };
 
+static const struct samsung_gate_clock isppre_gate_clks[] __initconst = {
+	GATE(0, "gout_isppre_csis0_qch_ignore", "mux_clkcmu_isppre_bus_user",
+	     QCH_CON_ISPPRE_CSIS0, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_csis0_qch_mode", "gout_isppre_csis0_qch_ignore",
+	     QCH_CON_ISPPRE_CSIS0, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPPRE_CSIS0_QCH, "gout_isppre_csis0_qch", "gout_isppre_csis0_qch_mode",
+	     QCH_CON_ISPPRE_CSIS0, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_csis1_qch_ignore", "mux_clkcmu_isppre_bus_user",
+	     QCH_CON_ISPPRE_CSIS1, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_csis1_qch_mode", "gout_isppre_csis1_qch_ignore",
+	     QCH_CON_ISPPRE_CSIS1, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPPRE_CSIS1_QCH, "gout_isppre_csis1_qch", "gout_isppre_csis1_qch_mode",
+	     QCH_CON_ISPPRE_CSIS1, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_csis2_qch_ignore", "mux_clkcmu_isppre_bus_user",
+	     QCH_CON_ISPPRE_CSIS2, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_csis2_qch_mode", "gout_isppre_csis2_qch_ignore",
+	     QCH_CON_ISPPRE_CSIS2, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPPRE_CSIS2_QCH, "gout_isppre_csis2_qch", "gout_isppre_csis2_qch_mode",
+	     QCH_CON_ISPPRE_CSIS2, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_csis3_qch_ignore", "mux_clkcmu_isppre_bus_user",
+	     QCH_CON_ISPPRE_CSIS3, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_csis3_qch_mode", "gout_isppre_csis3_qch_ignore",
+	     QCH_CON_ISPPRE_CSIS3, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPPRE_CSIS3_QCH, "gout_isppre_csis3_qch", "gout_isppre_csis3_qch_mode",
+	     QCH_CON_ISPPRE_CSIS3, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_pdp_dma_qch_ignore", "mux_clkcmu_isppre_bus_user",
+	     QCH_CON_ISPPRE_PDP_DMA, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_pdp_dma_qch_mode", "gout_isppre_pdp_dma_qch_ignore",
+	     QCH_CON_ISPPRE_PDP_DMA, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPPRE_PDP_DMA_QCH, "gout_isppre_pdp_dma_qch", "gout_isppre_pdp_dma_qch_mode",
+	     QCH_CON_ISPPRE_PDP_DMA, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_sysmmu_qch_ignore", "mux_clkcmu_isppre_bus_user",
+	     QCH_CON_ISPPRE_SYSMMU, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_sysmmu_qch_mode", "gout_isppre_sysmmu_qch_ignore",
+	     QCH_CON_ISPPRE_SYSMMU, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPPRE_SYSMMU_QCH, "gout_isppre_sysmmu_qch", "gout_isppre_sysmmu_qch_mode",
+	     QCH_CON_ISPPRE_SYSMMU, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_3aa_qch_ignore", "mux_clkcmu_isppre_bus_user",
+	     QCH_CON_ISPPRE_3AA, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_3aa_qch_mode", "gout_isppre_3aa_qch_ignore",
+	     QCH_CON_ISPPRE_3AA, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPPRE_3AA_QCH, "gout_isppre_3aa_qch", "gout_isppre_3aa_qch_mode",
+	     QCH_CON_ISPPRE_3AA, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_3aam_qch_ignore", "mux_clkcmu_isppre_bus_user",
+	     QCH_CON_ISPPRE_3AAM, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_3aam_qch_mode", "gout_isppre_3aam_qch_ignore",
+	     QCH_CON_ISPPRE_3AAM, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPPRE_3AAM_QCH, "gout_isppre_3aam_qch", "gout_isppre_3aam_qch_mode",
+	     QCH_CON_ISPPRE_3AAM, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_pdp_core0_qch_ignore", "mux_clkcmu_isppre_bus_user",
+	     QCH_CON_ISPPRE_PDP_CORE0, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_pdp_core0_qch_mode", "gout_isppre_pdp_core0_qch_ignore",
+	     QCH_CON_ISPPRE_PDP_CORE0, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPPRE_PDP_CORE0_QCH, "gout_isppre_pdp_core0_qch", "gout_isppre_pdp_core0_qch_mode",
+	     QCH_CON_ISPPRE_PDP_CORE0, 1, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_pdp_core1_qch_ignore", "mux_clkcmu_isppre_bus_user",
+	     QCH_CON_ISPPRE_PDP_CORE1, 2, CLK_IGNORE_UNUSED, 0),
+	GATE(0, "gout_isppre_pdp_core1_qch_mode", "gout_isppre_pdp_core1_qch_ignore",
+	     QCH_CON_ISPPRE_PDP_CORE1, 0, CLK_IGNORE_UNUSED, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_ISPPRE_PDP_CORE1_QCH, "gout_isppre_pdp_core1_qch", "gout_isppre_pdp_core1_qch_mode",
+	     QCH_CON_ISPPRE_PDP_CORE1, 1, CLK_IGNORE_UNUSED, 0),
+};
+
 static const struct samsung_cmu_info isppre_cmu_info __initconst = {
 	.mux_clks	= isppre_mux_clks,
 	.nr_mux_clks	= ARRAY_SIZE(isppre_mux_clks),
 	.div_clks	= isppre_div_clks,
 	.nr_div_clks	= ARRAY_SIZE(isppre_div_clks),
+	.gate_clks	= isppre_gate_clks,
+	.nr_gate_clks	= ARRAY_SIZE(isppre_gate_clks),
 	.nr_clk_ids	= CLKS_NR_ISPPRE,
 };
 

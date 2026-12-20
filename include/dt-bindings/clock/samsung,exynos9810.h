@@ -748,16 +748,36 @@
 /* CMU_ISPHQ */
 #define CLK_MUX_CLKCMU_ISPHQ_BUS_USER                                                    1
 #define CLK_DIV_CLK_ISPHQ_BUSP                                                           2
+#define CLK_GOUT_ISPHQ_ISPHQ_QCH                                                             3
+#define CLK_GOUT_ISPHQ_ISPHQ_C2COM_QCH                                                       4
+#define CLK_GOUT_ISPHQ_SYSMMU_QCH                                                            5
 
 /* CMU_ISPLP */
 #define CLK_MUX_CLKCMU_ISPLP_BUS_USER                                                    1
 #define CLK_MUX_CLKCMU_ISPLP_VRA_USER                                                    2
 #define CLK_MUX_CLKCMU_ISPLP_GDC_USER                                                    3
 #define CLK_DIV_CLK_ISPLP_BUSP                                                           4
+#define CLK_GOUT_ISPLP_MC_SCALER_QCH                                                         5
+#define CLK_GOUT_ISPLP_ISPLP_QCH                                                             6
+#define CLK_GOUT_ISPLP_VRA_QCH                                                               7
+#define CLK_GOUT_ISPLP_GDC_QCH                                                               8
+#define CLK_GOUT_ISPLP_ISPLP_C2_QCH                                                          9
+#define CLK_GOUT_ISPLP_SYSMMU0_QCH                                                           10
+#define CLK_GOUT_ISPLP_SYSMMU1_QCH                                                           11
 
 /* CMU_ISPPRE */
 #define CLK_MUX_CLKCMU_ISPPRE_BUS_USER                                                   1
 #define CLK_DIV_CLK_ISPPRE_BUSP                                                          2
+#define CLK_GOUT_ISPPRE_CSIS0_QCH                                                            3
+#define CLK_GOUT_ISPPRE_CSIS1_QCH                                                            4
+#define CLK_GOUT_ISPPRE_CSIS2_QCH                                                            5
+#define CLK_GOUT_ISPPRE_CSIS3_QCH                                                            6
+#define CLK_GOUT_ISPPRE_PDP_DMA_QCH                                                          7
+#define CLK_GOUT_ISPPRE_SYSMMU_QCH                                                           8
+#define CLK_GOUT_ISPPRE_3AA_QCH                                                              9
+#define CLK_GOUT_ISPPRE_3AAM_QCH                                                             10
+#define CLK_GOUT_ISPPRE_PDP_CORE0_QCH                                                        11
+#define CLK_GOUT_ISPPRE_PDP_CORE1_QCH                                                        12
 
 /* CMU_IVA */
 #define CLK_MUX_CLKCMU_IVA_BUS_USER                                                      1
