@@ -22,13 +22,25 @@ properties:
   interrupts:
     maxItems: 1
 
+  maxim,monitor-only:
+    type: boolean
+    description: Expose VBUS and charge status while retaining charger settings.
+
   reg:
     maxItems: 1
 
 required:
   - compatible
   - reg
-  - monitored-battery
+  - interrupts
+
+if:
+  not:
+    required:
+      - maxim,monitor-only
+then:
+  required:
+    - monitored-battery
 
 unevaluatedProperties: false
 
