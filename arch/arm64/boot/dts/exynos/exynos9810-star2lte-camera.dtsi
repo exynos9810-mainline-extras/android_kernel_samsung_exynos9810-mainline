@@ -617,7 +617,6 @@
 			<GIC_SPI 346 IRQ_TYPE_LEVEL_HIGH>;
 		phys = <&dphy_m4s4_csis0 0>;
 		phy-names = "csis_dphy";
-		iommus = <&sysmmu_isppre>;
 		scenario = <0>;
 		id = <0>;
 		csi_ch = <0>;
@@ -664,7 +663,6 @@
 			<GIC_SPI 335 IRQ_TYPE_LEVEL_HIGH>;
 		phys = <&dphy_m1s2s2_csis1 0>;
 		phy-names = "csis_dphy";
-		iommus = <&sysmmu_isppre>;
 		scenario = <0>;
 		id = <1>;
 		csi_ch = <1>;
@@ -709,7 +707,6 @@
 			<GIC_SPI 336 IRQ_TYPE_LEVEL_HIGH>;
 		phys = <&dphy_m4s4_csis2 0>;
 		phy-names = "csis_dphy";
-		iommus = <&sysmmu_isppre>;
 		scenario = <0>;
 		id = <2>;
 		csi_ch = <2>;
@@ -755,7 +752,6 @@
 			<GIC_SPI 337 IRQ_TYPE_LEVEL_HIGH>;
 		phys = <&dphy_m1s2s2_csis3 0>;
 		phy-names = "csis_dphy";
-		iommus = <&sysmmu_isppre>;
 		scenario = <6>;
 		id = <3>;
 		csi_ch = <3>;
