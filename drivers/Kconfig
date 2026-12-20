@@ -251,6 +251,8 @@ source "drivers/hte/Kconfig"
 
 source "drivers/cdx/Kconfig"
 
+source "drivers/gud/Kconfig"
+
 source "drivers/resctrl/Kconfig"
 
 endmenu
