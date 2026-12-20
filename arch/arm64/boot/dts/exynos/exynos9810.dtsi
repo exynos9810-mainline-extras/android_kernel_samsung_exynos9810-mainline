@@ -721,6 +721,81 @@
 				 <&cmu_g3d CLK_GOUT_BLK_G3D_UID_SYSREG_G3D_IPCLKPORT_PCLK>;
 		};
 
+		cmu_isppre: clock-controller@16200000 {
+			compatible = "samsung,exynos9810-cmu-isppre";
+			reg = <0x16200000 0x8000>;
+			#clock-cells = <1>;
+		};
+
+		cmu_isphq: clock-controller@16600000 {
+			compatible = "samsung,exynos9810-cmu-isphq";
+			reg = <0x16600000 0x8000>;
+			#clock-cells = <1>;
+		};
+
+		cmu_isplp: clock-controller@16400000 {
+			compatible = "samsung,exynos9810-cmu-isplp";
+			reg = <0x16400000 0x8000>;
+			#clock-cells = <1>;
+		};
+
+		/*
+		 * Registers of the clock controller and the system register block
+		 * that the PMU does not keep while the domain is off (the 4.9 CAL
+		 * saves and restores them around a power cycle).
+		 */
+		pd_isppre: power-domain@14064048 {
+			label = "pd-isppre";
+			compatible = "samsung,exynos9810-pd";
+			reg = <0x14064048 0x8>, <0x16200000 0x8000>, <0x16210000 0x1000>;
+			#power-domain-cells = <0>;
+			samsung,tz-smc = <0x16210204>;
+			samsung,cmu-save-regs = <0x1804 0x0100 0x3070 0x306c 0x3068 0x3064
+					       0x3060 0x305c 0x3058 0x3054 0x3050 0x304c
+					       0x3048 0x3044 0x3040 0x3038 0x3034 0x3030
+					       0x302c 0x3028 0x3024 0x3020 0x301c 0x3018
+					       0x3014 0x3010 0x0800>;
+			samsung,sysreg-save-regs = <0x0104>;
+		};
+
+		/*
+		 * Registers of the clock controller and the system register block
+		 * that the PMU does not keep while the domain is off (the 4.9 CAL
+		 * saves and restores them around a power cycle).
+		 */
+		pd_isphq: power-domain@14064050 {
+			label = "pd-isphq";
+			compatible = "samsung,exynos9810-pd";
+			reg = <0x14064050 0x8>, <0x16600000 0x8000>, <0x16610000 0x1000>;
+			#power-domain-cells = <0>;
+			samsung,tz-smc = <0x16610204>;
+			power-domains = <&pd_isppre>;
+			samsung,cmu-save-regs = <0x1800 0x0100 0x304c 0x3048 0x3044 0x3040
+					       0x303c 0x3038 0x3034 0x3030 0x302c 0x3028
+					       0x3024 0x3020 0x301c 0x3018 0x0800>;
+			samsung,sysreg-save-regs = <0x0104>;
+		};
+
+		/*
+		 * Registers of the clock controller and the system register block
+		 * that the PMU does not keep while the domain is off (the 4.9 CAL
+		 * saves and restores them around a power cycle).
+		 */
+		pd_isplp: power-domain@14064058 {
+			label = "pd-isplp";
+			compatible = "samsung,exynos9810-pd";
+			reg = <0x14064058 0x8>, <0x16400000 0x8000>, <0x16410000 0x1000>;
+			#power-domain-cells = <0>;
+			samsung,tz-smc = <0x16410204>;
+			power-domains = <&pd_isphq>;
+			samsung,cmu-save-regs = <0x1800 0x0140 0x0120 0x0100 0x3088 0x3084
+					       0x3080 0x307c 0x3078 0x3074 0x3070 0x306c
+					       0x3068 0x3064 0x3060 0x305c 0x3054 0x304c
+					       0x3048 0x3044 0x3040 0x303c 0x3038 0x3034
+					       0x3030 0x302c 0x3028 0x3024 0x3020 0x0800>;
+			samsung,sysreg-save-regs = <0x0104>;
+		};
+
 		/* Mali-G72 MP18 */
 		gpu: gpu@17500000 {
 			compatible = "samsung,exynos9810-mali", "arm,mali-bifrost";
