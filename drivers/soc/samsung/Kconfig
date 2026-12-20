@@ -88,6 +88,14 @@ config SAMSUNG_PM_CHECK_CHUNKSIZE
 	  the CRC data block will take more memory, but will identify any
 	  faults with better precision.
 
+config EXYNOS9810_USI_V2
+	bool "Exynos 9810 USI v2 protocol selector (I2C/SPI/UART)"
+	depends on ARM64 && ARCH_EXYNOS
+	default ARCH_EXYNOS && ARM64
+	help
+	  Selects the serial protocol of the Exynos 9810 USI blocks from the
+	  device tree. Needed by the I2C buses of the CMGP block (PMIC, charger).
+
 config EXYNOS_REGULATOR_COUPLER
 	bool "Exynos SoC Regulator Coupler" if COMPILE_TEST
 	depends on ARCH_EXYNOS || COMPILE_TEST
