@@ -2505,6 +2505,8 @@ int fimc_is_load_ddk_bin(int loadType)
 #endif
 			memcpy((void *)lib_addr, bin.data, bin.size);
 			__flush_dcache_area((void *)lib_addr, bin.size);
+			/* the library is executed from here */
+			flush_icache_range(lib_addr, lib_addr + bin.size);
 			lib_spin_data_ready(LIB_SPIN_DATA_DDK, lib_addr + bin.size);
 #ifdef USE_ONE_BINARY
 			lib_spin_data_ready(LIB_SPIN_DATA_VRA,
