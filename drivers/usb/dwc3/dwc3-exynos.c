@@ -181,6 +181,12 @@ static const struct dwc3_exynos_driverdata exynos850_drvdata = {
 	.suspend_clk_idx = -1,
 };
 
+static const struct dwc3_exynos_driverdata exynos9810_drvdata = {
+	.clk_names = { "bus", "ref" },
+	.num_clks = 2,
+	.suspend_clk_idx = -1,
+};
+
 static const struct dwc3_exynos_driverdata gs101_drvdata = {
 	.clk_names = { "bus_early", "susp_clk", "link_aclk", "link_pclk" },
 	.num_clks = 4,
@@ -209,6 +215,9 @@ static const struct of_device_id exynos_dwc3_match[] = {
 	}, {
 		.compatible = "samsung,exynos7870-dwusb3",
 		.data = &exynos7870_drvdata,
+	}, {
+		.compatible = "samsung,exynos9810-dwusb3",
+		.data = &exynos9810_drvdata,
 	}, {
 		.compatible = "samsung,exynos850-dwusb3",
 		.data = &exynos850_drvdata,
