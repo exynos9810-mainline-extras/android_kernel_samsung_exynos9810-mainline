@@ -6,7 +6,11 @@
  * Copyright (c) 2024 Maksym Holovach <nergzd@nergzd723.xyz>
  */
 
+#include <dt-bindings/clock/samsung,exynos9810.h>
+#include <dt-bindings/clock/samsung,exynos9810-acpm.h>
+#include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/thermal/thermal.h>
 
 / {
 	compatible = "samsung,exynos9810";
@@ -16,6 +20,8 @@
 	interrupt-parent = <&gic>;
 
 	aliases {
+		serial0 = &serial_0;
+		serial1 = &serial_1;
 		pinctrl0 = &pinctrl_alive;
 		pinctrl1 = &pinctrl_aud;
 		pinctrl2 = &pinctrl_chub;
@@ -74,6 +80,10 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x0>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <421>;
+			operating-points-v2 = <&cl0_opp>;
+			samsung,dvfs-domain = <2>;
+			#cooling-cells = <2>;
 		};
 
 		cpu1: cpu@1 {
@@ -81,6 +91,10 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x1>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <421>;
+			operating-points-v2 = <&cl0_opp>;
+			samsung,dvfs-domain = <2>;
+			#cooling-cells = <2>;
 		};
 
 		cpu2: cpu@2 {
@@ -88,6 +102,10 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x2>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <421>;
+			operating-points-v2 = <&cl0_opp>;
+			samsung,dvfs-domain = <2>;
+			#cooling-cells = <2>;
 		};
 
 		cpu3: cpu@3 {
@@ -95,6 +113,10 @@
 			compatible = "arm,cortex-a55";
 			reg = <0x3>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <421>;
+			operating-points-v2 = <&cl0_opp>;
+			samsung,dvfs-domain = <2>;
+			#cooling-cells = <2>;
 		};
 
 		cpu4: cpu@100 {
@@ -102,6 +124,10 @@
 			compatible = "samsung,mongoose-m3";
 			reg = <0x100>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <1024>;
+			operating-points-v2 = <&cl1_opp>;
+			samsung,dvfs-domain = <3>;
+			#cooling-cells = <2>;
 		};
 
 		cpu5: cpu@101 {
@@ -109,6 +135,10 @@
 			compatible = "samsung,mongoose-m3";
 			reg = <0x101>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <1024>;
+			operating-points-v2 = <&cl1_opp>;
+			samsung,dvfs-domain = <3>;
+			#cooling-cells = <2>;
 		};
 
 		cpu6: cpu@102 {
@@ -116,6 +146,10 @@
 			compatible = "samsung,mongoose-m3";
 			reg = <0x102>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <1024>;
+			operating-points-v2 = <&cl1_opp>;
+			samsung,dvfs-domain = <3>;
+			#cooling-cells = <2>;
 		};
 
 		cpu7: cpu@103 {
@@ -123,6 +157,270 @@
 			compatible = "samsung,mongoose-m3";
 			reg = <0x103>;
 			enable-method = "psci";
+			capacity-dmips-mhz = <1024>;
+			operating-points-v2 = <&cl1_opp>;
+			samsung,dvfs-domain = <3>;
+			#cooling-cells = <2>;
+		};
+	};
+
+	cpufreq {
+		compatible = "samsung,exynos9810-cpufreq";
+		samsung,acpm = <&acpm 5>;
+		/* the firmware only takes requests: the cluster rate is read back from its PLL */
+		clocks = <&cmu_cpucl0 CLK_PLL_CPUCL0>, <&cmu_cpucl1 CLK_PLL_CPUCL1>;
+		clock-names = "cl0", "cl1";
+	};
+
+	/* DVFS domains of the APM firmware (MIF, INT, G3D, DISP, ...) as clocks */
+	acpm_dvfs: clock-controller {
+		compatible = "samsung,exynos9810-acpm-dvfs";
+		samsung,acpm = <&acpm 5>;
+		#clock-cells = <1>;
+	};
+
+	g3d_opp_table: opp-table-g3d {
+		compatible = "operating-points-v2";
+
+		opp-260000000 { opp-hz = /bits/ 64 <260000000>; };
+		opp-299000000 { opp-hz = /bits/ 64 <299000000>; };
+		opp-338000000 { opp-hz = /bits/ 64 <338000000>; };
+		opp-455000000 { opp-hz = /bits/ 64 <455000000>; };
+		opp-546000000 { opp-hz = /bits/ 64 <546000000>; };
+		opp-572000000 { opp-hz = /bits/ 64 <572000000>; };
+	};
+
+	tmu: tmu {
+		compatible = "samsung,exynos9810-acpm-tmu";
+		samsung,acpm = <&acpm 12>;
+		#thermal-sensor-cells = <1>;
+	};
+
+	/*
+	 * Trip values follow the vendor 4.9 tree (BIG control temperature 83 C,
+	 * hot 115 C). The firmware enforces its own hardware trips as well; these
+	 * are the Linux-side throttling points. Unverified on hardware.
+	 */
+	thermal-zones {
+		big-thermal {
+			polling-delay-passive = <100>;
+			polling-delay = <1000>;
+			thermal-sensors = <&tmu 0>;
+
+			trips {
+				big_control: big-control {
+					temperature = <83000>;
+					hysteresis = <5000>;
+					type = "passive";
+				};
+				big_throttle: big-throttle {
+					temperature = <95000>;
+					hysteresis = <5000>;
+					type = "passive";
+				};
+				big_crit: big-crit {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+
+			cooling-maps {
+				map0 {
+					trip = <&big_control>;
+					cooling-device = <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+				};
+				map1 {
+					trip = <&big_throttle>;
+					cooling-device = <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+				};
+			};
+		};
+
+		little-thermal {
+			polling-delay-passive = <100>;
+			polling-delay = <1000>;
+			thermal-sensors = <&tmu 1>;
+
+			trips {
+				little_control: little-control {
+					temperature = <90000>;
+					hysteresis = <5000>;
+					type = "passive";
+				};
+				little_crit: little-crit {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+
+			cooling-maps {
+				map0 {
+					trip = <&little_control>;
+					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+				};
+			};
+		};
+
+		g3d-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <2000>;
+			thermal-sensors = <&tmu 2>;
+
+			trips {
+				g3d_crit: g3d-crit {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+		};
+
+		isp-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <2000>;
+			thermal-sensors = <&tmu 3>;
+
+			trips {
+				isp_crit: isp-crit {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+		};
+	};
+
+	/*
+	 * Temporary thermal cap: OPPs above 1456 MHz are disabled until the ACPM TMU
+	 * thermal path (tmu node, below) has been verified on hardware. Remove the
+	 * status lines to get the full range.
+	 */
+	cl0_opp: opp-table-cl0 {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp-455000000 {
+			opp-hz = /bits/ 64 <455000000>;
+		};
+
+		opp-598000000 {
+			opp-hz = /bits/ 64 <598000000>;
+		};
+
+		opp-715000000 {
+			opp-hz = /bits/ 64 <715000000>;
+		};
+
+		opp-832000000 {
+			opp-hz = /bits/ 64 <832000000>;
+		};
+
+		opp-949000000 {
+			opp-hz = /bits/ 64 <949000000>;
+		};
+
+		opp-1053000000 {
+			opp-hz = /bits/ 64 <1053000000>;
+		};
+
+		opp-1248000000 {
+			opp-hz = /bits/ 64 <1248000000>;
+		};
+
+		opp-1456000000 {
+			opp-hz = /bits/ 64 <1456000000>;
+		};
+
+		opp-1690000000 {
+			opp-hz = /bits/ 64 <1690000000>;
+			status = "disabled";
+		};
+
+		opp-1794000000 {
+			opp-hz = /bits/ 64 <1794000000>;
+			status = "disabled";
+		};
+
+		opp-1950000000 {
+			opp-hz = /bits/ 64 <1950000000>;
+			status = "disabled";
+		};
+	};
+
+	/*
+	 * Temporary thermal cap: OPPs above 1690 MHz are disabled until the ACPM TMU
+	 * thermal path (tmu node, below) has been verified on hardware. Remove the
+	 * status lines to get the full range.
+	 */
+	cl1_opp: opp-table-cl1 {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp-650000000 {
+			opp-hz = /bits/ 64 <650000000>;
+		};
+
+		opp-741000000 {
+			opp-hz = /bits/ 64 <741000000>;
+		};
+
+		opp-858000000 {
+			opp-hz = /bits/ 64 <858000000>;
+		};
+
+		opp-962000000 {
+			opp-hz = /bits/ 64 <962000000>;
+		};
+
+		opp-1066000000 {
+			opp-hz = /bits/ 64 <1066000000>;
+		};
+
+		opp-1170000000 {
+			opp-hz = /bits/ 64 <1170000000>;
+		};
+
+		opp-1261000000 {
+			opp-hz = /bits/ 64 <1261000000>;
+		};
+
+		opp-1469000000 {
+			opp-hz = /bits/ 64 <1469000000>;
+		};
+
+		opp-1586000000 {
+			opp-hz = /bits/ 64 <1586000000>;
+		};
+
+		opp-1690000000 {
+			opp-hz = /bits/ 64 <1690000000>;
+		};
+
+		opp-1794000000 {
+			opp-hz = /bits/ 64 <1794000000>;
+			status = "disabled";
+		};
+
+		opp-1924000000 {
+			opp-hz = /bits/ 64 <1924000000>;
+			status = "disabled";
+		};
+
+		opp-2002000000 {
+			opp-hz = /bits/ 64 <2002000000>;
+			status = "disabled";
+		};
+
+		opp-2106000000 {
+			opp-hz = /bits/ 64 <2106000000>;
+			status = "disabled";
+		};
+
+		opp-2314000000 {
+			opp-hz = /bits/ 64 <2314000000>;
+			status = "disabled";
 		};
 	};
 
@@ -164,8 +462,20 @@
 		cpu_suspend = <0xc4000001>;
 	};
 
+	/* Trustonic Kinibi secure OS (SSIQ: secure-to-normal interrupt) */
+	tee {
+		compatible = "samsung,exynos-tee";
+		interrupts = <GIC_SPI 233 IRQ_TYPE_LEVEL_HIGH>;
+	};
+
+	ufs-srpmb {
+		compatible = "samsung,ufs-srpmb";
+		interrupts = <GIC_SPI 460 IRQ_TYPE_EDGE_RISING>;
+	};
+
 	soc: soc@0 {
-		compatible = "simple-bus";
+		/* populated flat by exynos9810-flat-soc.c, not as a simple-bus */
+		compatible = "samsung,exynos9810-soc";
 		ranges = <0x0 0x0 0x0 0x20000000>;
 
 		#address-cells = <1>;
@@ -175,6 +485,263 @@
 			compatible = "samsung,exynos9810-chipid",
 				     "samsung,exynos850-chipid";
 			reg = <0x10000000 0x100>;
+		};
+
+		/*
+		 * Clock controllers. The bootloader has configured the whole tree and
+		 * these only describe it: gates are never switched. Parents in other CMUs
+		 * resolve by clock name, so no clocks/clock-names are needed. Only CMUs
+		 * in always-on power domains are listed; reading a CMU whose domain is
+		 * off would hang the bus.
+		 */
+		cmu_top: clock-controller@1a240000 {
+			compatible = "samsung,exynos9810-cmu-top";
+			reg = <0x1a240000 0x8000>;
+			#clock-cells = <1>;
+		};
+
+		cmu_cpucl0: clock-controller@1d000000 {
+			compatible = "samsung,exynos9810-cmu-cpucl0", "syscon";
+			reg = <0x1d000000 0x8000>;
+			#clock-cells = <1>;
+		};
+
+		cmu_cpucl1: clock-controller@1d100000 {
+			compatible = "samsung,exynos9810-cmu-cpucl1", "syscon";
+			reg = <0x1d100000 0x8000>;
+			#clock-cells = <1>;
+		};
+
+		cmu_peris: clock-controller@10020000 {
+			compatible = "samsung,exynos9810-cmu-peris";
+			reg = <0x10020000 0x8000>;
+			#clock-cells = <1>;
+		};
+
+		cmu_peric0: clock-controller@10400000 {
+			compatible = "samsung,exynos9810-cmu-peric0";
+			reg = <0x10400000 0x8000>;
+			#clock-cells = <1>;
+		};
+
+		serial_0: serial@10440000 {
+			compatible = "samsung,exynos8895-uart";
+			reg = <0x10440000 0x100>;
+			interrupts = <GIC_SPI 397 IRQ_TYPE_LEVEL_HIGH>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&uart0_bus>;
+			clocks = <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_UART_DBG_IPCLKPORT_PCLK>,
+				 <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_UART_DBG_IPCLKPORT_IPCLK>;
+			clock-names = "uart", "clk_uart_baud0";
+			samsung,uart-fifosize = <256>;
+			status = "disabled";
+		};
+
+		cmu_peric1: clock-controller@10800000 {
+			compatible = "samsung,exynos9810-cmu-peric1";
+			reg = <0x10800000 0x8000>;
+			#clock-cells = <1>;
+		};
+
+		serial_1: serial@10840000 {
+			compatible = "samsung,exynos8895-uart";
+			reg = <0x10840000 0x100>;
+			interrupts = <GIC_SPI 422 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_UART_BT_IPCLKPORT_PCLK>,
+				 <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_UART_BT_IPCLKPORT_IPCLK>;
+			clock-names = "uart", "clk_uart_baud0";
+			samsung,uart-fifosize = <256>;
+			uart-has-rtscts;
+			status = "disabled";
+		};
+
+		hsi2c_peric1_11: i2c@10930000 {
+			compatible = "samsung,exynos7-hsi2c";
+			reg = <0x10930000 0x1000>;
+			interrupts = <GIC_SPI 437 IRQ_TYPE_LEVEL_HIGH>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_USI11_I2C_IPCLKPORT_IPCLK>,
+				 <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_USI11_I2C_IPCLKPORT_PCLK>;
+			clock-names = "hsi2c", "hsi2c_pclk";
+			samsung,usi-i2c-v2;
+			samsung,scl-clk-stretching;
+			samsung,check-transdone-int;
+			status = "disabled";
+		};
+
+		cmu_fsys0: clock-controller@11000000 {
+			compatible = "samsung,exynos9810-cmu-fsys0";
+			reg = <0x11000000 0x8000>;
+			#clock-cells = <1>;
+		};
+
+		cmu_fsys1: clock-controller@11400000 {
+			compatible = "samsung,exynos9810-cmu-fsys1";
+			reg = <0x11400000 0x8000>;
+			#clock-cells = <1>;
+		};
+
+		sysreg_fsys1: system-controller@11410000 {
+			compatible = "samsung,exynos9810-fsys1-sysreg", "syscon";
+			reg = <0x11410000 0x2000>;
+		};
+
+
+		pcie0: pcie@11700000 {
+			compatible = "samsung,exynos9810-pcie";
+			reg = <0x11700000 0x1000>,
+			      <0x116a0000 0x1000>,
+			      <0x127fe000 0x2000>,
+			      <0x116d0000 0x1000>,
+			      <0x116c0000 0x01fc>,
+			      <0x11680000 0x1000>;
+			reg-names = "dbi", "elbi", "config", "phy", "pcs", "ia";
+			interrupts = <GIC_SPI 253 IRQ_TYPE_LEVEL_HIGH>;
+
+			clocks = <&cmu_fsys1 CLK_CLK_BLK_FSYS1_UID_PCIE_GEN2_IPCLKPORT_PHY_REFCLK_IN>,
+				 <&cmu_fsys1 CLK_GOUT_BLK_FSYS1_UID_PCIE_GEN2_IPCLKPORT_DBI_ACLK>,
+				 <&cmu_fsys1 CLK_GOUT_BLK_FSYS1_UID_PCIE_GEN2_IPCLKPORT_IEEE1500_WRAPPER_FOR_PCIEG2_PHY_X1_INST_0_I_SCL_APB_PCLK>,
+				 <&cmu_fsys1 CLK_GOUT_BLK_FSYS1_UID_PCIE_GEN2_IPCLKPORT_MSTR_ACLK>,
+				 <&cmu_fsys1 CLK_GOUT_BLK_FSYS1_UID_PCIE_GEN2_IPCLKPORT_PCIE_SUB_CTRL_INST_0_I_DRIVER_APB_CLK>,
+				 <&cmu_fsys1 CLK_GOUT_BLK_FSYS1_UID_PCIE_GEN2_IPCLKPORT_PIPE2_DIGITAL_X1_WRAP_INST_0_I_APB_PCLK_SCL>,
+				 <&cmu_fsys1 CLK_GOUT_BLK_FSYS1_UID_PCIE_GEN2_IPCLKPORT_SLV_ACLK>;
+			clock-names = "phy_ref", "dbi", "phy_apb", "mstr",
+				      "subctrl", "pcs", "slv";
+
+			#address-cells = <3>;
+			#size-cells = <2>;
+			#interrupt-cells = <1>;
+			device_type = "pci";
+			bus-range = <0x00 0xff>;
+			ranges = <0x82000000 0 0x11800000
+				  0x11800000 0 0x00ff0000>;
+			interrupt-map-mask = <0 0 0 0>;
+			interrupt-map = <0 0 0 0 &gic GIC_SPI 253
+					 IRQ_TYPE_LEVEL_HIGH>;
+
+			num-lanes = <1>;
+			num-viewport = <3>;
+			max-link-speed = <2>;
+			reset-gpios = <&gpf2 2 GPIO_ACTIVE_LOW>;
+			pinctrl-0 = <&pcie0_clkreq &pcie0_perst>;
+			pinctrl-names = "default";
+			samsung,fsys-sysreg = <&sysreg_fsys1>;
+			samsung,pmu-syscon = <&pmu_system_controller>;
+			status = "disabled";
+		};
+
+
+		ufs: ufs@11120000 {
+			compatible = "samsung,exynos9810-ufs";
+			reg = <0x11120000 0x200>,
+			      <0x11121100 0x200>,
+			      <0x11110000 0x8000>,
+			      <0x11124000 0x800>,
+			      <0x14060724 0x4>,
+			      <0x11010700 0x4>;
+			reg-names = "hci", "vs_hci", "unipro", "phy-pma", "phy-iso", "ioc";
+			interrupts = <GIC_SPI 242 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu_fsys0 CLK_MUX_CLKCMU_FSYS0_UFS_EMBD_USER>,
+				 <&cmu_fsys0 CLK_GOUT_BLK_FSYS0_UID_UFS_EMBD_IPCLKPORT_I_CLK_UNIPRO>;
+			clock-names = "hci", "unipro";
+			pinctrl-names = "default";
+			pinctrl-0 = <&ufs_rst_n &ufs_refclk_out>;
+			dma-coherent;
+			ufs,pmd-attr-lane = /bits/ 8 <2>;
+			ufs,pmd-attr-gear = /bits/ 8 <3>;
+			status = "disabled";
+		};
+
+		usbdrd_phy: phy@11100000 {
+			compatible = "samsung,exynos9810-usbdrd-phy";
+			reg = <0x11100000 0x200>;
+			#phy-cells = <0>;
+			clocks = <&oscclk>, <&cmu_fsys0 CLK_MUX_CLKCMU_FSYS0_BUS_USER>;
+			clock-names = "ref", "bus";
+			samsung,pmu-syscon = <&pmu_system_controller 0x72c>;
+			samsung,common-block-disable;
+			samsung,vbus-not-used;
+			status = "disabled";
+		};
+
+		usbdrd: usb@10c00000 {
+			compatible = "samsung,exynos9810-dwusb3";
+			reg = <0x10c00000 0x10000>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges;
+			clocks = <&cmu_fsys0 CLK_MUX_CLKCMU_FSYS0_BUS_USER>,
+				 <&cmu_fsys0 CLK_GOUT_BLK_FSYS0_UID_USB30DRD_IPCLKPORT_I_USB30DRD_REF_CLK>;
+			clock-names = "bus", "ref";
+			status = "disabled";
+
+			dwc3: dwc3@10c00000 {
+				compatible = "snps,dwc3";
+				reg = <0x10c00000 0x10000>;
+				interrupts = <GIC_SPI 244 IRQ_TYPE_LEVEL_HIGH>;
+				phys = <&usbdrd_phy>;
+				phy-names = "usb2-phy";
+				maximum-speed = "high-speed";
+				dr_mode = "peripheral";
+				snps,quirk-frame-length-adjustment = <0x20>;
+				snps,dis-u2-freeclk-exists-quirk;
+				snps,dis_u2_susphy_quirk;
+				snps,dis_u3_susphy_quirk;
+			};
+		};
+
+		acpm: acpm@14100000 {
+			compatible = "samsung,exynos9810-acpm";
+			reg = <0x14100000 0x1000>, <0x02039000 0x30000>;
+			reg-names = "mailbox", "sram";
+			interrupts = <GIC_SPI 68 IRQ_TYPE_LEVEL_HIGH>;
+			samsung,initdata-offset = <0x7f00>;
+		};
+
+		cmu_g3d: clock-controller@17400000 {
+			compatible = "samsung,exynos9810-cmu-g3d";
+			reg = <0x17400000 0x8000>;
+			#clock-cells = <1>;
+		};
+
+		/* G3D (GPU) power domain; the second register window is the CMU_G3D it sequences */
+		pd_g3d: power-domain@14064040 {
+			compatible = "samsung,exynos9810-pd-g3d";
+			reg = <0x14064040 0x8>, <0x17400000 0x1000>;
+			#power-domain-cells = <0>;
+			samsung,tz-smc = <0x17410204>;
+			samsung,always-on;
+			clocks = <&cmu_g3d CLK_CLK_BLK_G3D_UID_GPU_IPCLKPORT_CLK>,
+				 <&cmu_g3d CLK_GOUT_BLK_G3D_UID_LHM_AXI_G3DSFR_IPCLKPORT_I_CLK>,
+				 <&cmu_g3d CLK_GOUT_BLK_G3D_UID_LHS_AXI_G3DSFR_IPCLKPORT_I_CLK>,
+				 <&cmu_g3d CLK_GOUT_BLK_G3D_UID_LHM_AXI_P_G3D_IPCLKPORT_I_CLK>,
+				 <&cmu_g3d CLK_GOUT_BLK_G3D_UID_GRAY2BIN_G3D_IPCLKPORT_CLK>,
+				 <&cmu_g3d CLK_GOUT_BLK_G3D_UID_AXI2APB_G3D_IPCLKPORT_ACLK>,
+				 <&cmu_g3d CLK_GOUT_BLK_G3D_UID_SYSREG_G3D_IPCLKPORT_PCLK>;
+		};
+
+		/* Mali-G72 MP18 */
+		gpu: gpu@17500000 {
+			compatible = "samsung,exynos9810-mali", "arm,mali-bifrost";
+			reg = <0x17500000 0x5000>;
+			interrupts = <GIC_SPI 282 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 281 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 283 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "job", "mmu", "gpu";
+			/* rate is set through the firmware; the CMU gate is held by pd_g3d */
+			clocks = <&acpm_dvfs CLK_ACPM_DVFS_G3D>;
+			power-domains = <&pd_g3d>;
+			operating-points-v2 = <&g3d_opp_table>;
+			#cooling-cells = <2>;
+			status = "disabled";
+		};
+
+		/* S2MPS18 PMIC: registers are reached through the APM firmware (ACPM channel 2) */
+		pmic: pmic {
+			compatible = "samsung,exynos9810-s2mps18";
+			samsung,acpm = <&acpm 2>;
+			samsung,g3d-en;
 		};
 
 		gic: interrupt-controller@10101000 {
@@ -240,6 +807,99 @@
 			compatible = "samsung,exynos9810-pmu",
 				     "samsung,exynos7-pmu", "syscon";
 			reg = <0x14060000 0x10000>;
+			samsung,core-cmu-syscon = <&core_cmu>;
+			samsung,core-sysreg-syscon = <&core_sysreg>;
+			samsung,cpucl0-cmu-syscon = <&cmu_cpucl0>;
+			samsung,cpucl0-sysreg-syscon = <&cpucl0_sysreg>;
+			samsung,cpucl1-cmu-syscon = <&cmu_cpucl1>;
+			samsung,cpucl1-sysreg-syscon = <&cpucl1_sysreg>;
+			samsung,pmu-intr-gen-syscon = <&pmu_intr_gen>;
+		};
+
+		pmu_intr_gen: syscon@14070000 {
+			compatible = "samsung,exynos9810-pmu-intr-gen", "syscon";
+			reg = <0x14070000 0x1000>;
+		};
+
+		core_sysreg: system-controller@1a010000 {
+			compatible = "samsung,exynos9810-core-sysreg", "syscon";
+			reg = <0x1a010000 0x1000>;
+		};
+
+		core_cmu: system-controller@1a020000 {
+			compatible = "samsung,exynos9810-core-cmu", "syscon";
+			reg = <0x1a020000 0x1000>;
+		};
+
+		cpucl0_sysreg: system-controller@1d010000 {
+			compatible = "samsung,exynos9810-cpucl0-sysreg", "syscon";
+			reg = <0x1d010000 0x1000>;
+		};
+
+		cpucl1_sysreg: system-controller@1d110000 {
+			compatible = "samsung,exynos9810-cpucl1-sysreg", "syscon";
+			reg = <0x1d110000 0x1000>;
+		};
+
+		cmu_cmgp: clock-controller@14200000 {
+			compatible = "samsung,exynos9810-cmu-cmgp";
+			reg = <0x14200000 0x8000>;
+			#clock-cells = <1>;
+		};
+
+		/* USI wrapper of the PERIC0 USI03 block: hsi2c@104b0000 (SW_CONF at 0x1041101c) */
+		usi_peric0_3: usi@1041101c {
+			compatible = "samsung,exynos-usi-v2";
+			reg = <0x1041101c 0x4>;
+			clocks = <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_USI03_USI_IPCLKPORT_PCLK>,
+				 <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI03_USI_IPCLKPORT_CLK>;
+			usi_v2_mode = "i2c";
+			status = "disabled";
+		};
+
+		hsi2c_peric0_3: i2c@104b0000 {
+			compatible = "samsung,exynos7-hsi2c";
+			reg = <0x104b0000 0x1000>;
+			interrupts = <GIC_SPI 404 IRQ_TYPE_LEVEL_HIGH>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_USI03_USI_IPCLKPORT_IPCLK>,
+				 <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_USI03_USI_IPCLKPORT_PCLK>;
+			clock-names = "hsi2c", "hsi2c_pclk";
+			samsung,usi-i2c-v2;
+			samsung,scl-clk-stretching;
+			samsung,check-transdone-int;
+			status = "disabled";
+		};
+
+		/* USI wrapper (protocol selector) of the CMGP USI3 block: hsi2c@14360000 */
+		usi_cmgp3: usi@14212030 {
+			compatible = "samsung,exynos-usi-v2";
+			reg = <0x14212030 0x4>;
+			usi_v2_mode = "i2c";
+			status = "disabled";
+		};
+
+		hsi2c_cmgp40: i2c@14360000 {
+			compatible = "samsung,exynos7-hsi2c";
+			reg = <0x14360000 0x1000>;
+			interrupts = <GIC_SPI 6 IRQ_TYPE_LEVEL_HIGH>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&cmu_cmgp CLK_DIV_CLK_USI_CMGP03>,
+				 <&cmu_cmgp CLK_GOUT_BLK_CMGP_UID_USI_CMGP03_IPCLKPORT_PCLK>;
+			clock-names = "hsi2c", "hsi2c_pclk";
+			samsung,usi-i2c-v2;
+			samsung,scl-clk-stretching;
+			samsung,check-transdone-int;
+			status = "disabled";
+		};
+
+		/* TEMP: re-arm the bootloader's command mode DECON, see exynos9810-decon-takeover.c */
+		decon_takeover: decon@16030000 {
+			compatible = "samsung,exynos9810-decon-takeover";
+			reg = <0x16030000 0x10000>;
+			status = "disabled";
 		};
 
 		pinctrl_cmgp: pinctrl@14220000 {
