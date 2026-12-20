@@ -614,4 +614,12 @@ source "drivers/misc/keba/Kconfig"
 source "drivers/misc/amd-sbi/Kconfig"
 source "drivers/misc/rp1/Kconfig"
 source "drivers/misc/issei/Kconfig"
+
+config MAX77705_USBC
+	tristate "Maxim MAX77705 USB-C controller (USB data path)"
+	depends on MFD_MAX77705 && I2C
+	select REGMAP_I2C
+	help
+	  Routes the USB data lines of boards using the MAX77705 (Samsung Galaxy
+	  S9/Note9 family) to the SoC and reports cable attach events.
 endmenu
