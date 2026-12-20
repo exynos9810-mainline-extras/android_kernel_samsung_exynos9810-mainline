@@ -167,6 +167,7 @@ static int exynos9810_mipi_phy_probe(struct platform_device *pdev)
 	struct exynos9810_mipi_phy *state;
 	struct phy_provider *provider;
 	unsigned int iso[MIPI_PHYS_MAX], rst[MIPI_PHYS_MAX];
+	struct resource res;
 	int i, count, ret;
 
 	state = devm_kzalloc(dev, sizeof(*state), GFP_KERNEL);
@@ -196,10 +197,13 @@ static int exynos9810_mipi_phy_probe(struct platform_device *pdev)
 	 * The reset register is shared by all the PHY nodes, which is why it is
 	 * only mapped and not claimed.
 	 */
-	state->rst_regs = devm_of_iomap(dev, np, 0, NULL);
-	if (IS_ERR(state->rst_regs))
-		return dev_err_probe(dev, PTR_ERR(state->rst_regs),
-				     "cannot map the reset register\n");
+	ret = of_address_to_resource(np, 0, &res);
+	if (ret)
+		return dev_err_probe(dev, ret, "no reset register\n");
+
+	state->rst_regs = devm_ioremap(dev, res.start, resource_size(&res));
+	if (!state->rst_regs)
+		return dev_err_probe(dev, -ENOMEM, "cannot map the reset register\n");
 
 	for (i = 0; i < count; i++) {
 		struct exynos9810_mipi_phy_desc *desc = &state->phys[i];
