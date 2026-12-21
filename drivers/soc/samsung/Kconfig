@@ -131,6 +131,16 @@ config EXYNOS9810_SECURE_CAMERA_HEAP
 	  "secure_camera-secure" dma-buf heap. The camera HAL allocates the iris
 	  sensor's buffers there; the iris trustlet reads them.
 
+config EXYNOS9810_EL3_MON
+	bool "Exynos 9810 secure monitor exception reporting"
+	depends on ARM64 && ARCH_EXYNOS
+	default y if EXYNOS9810_SECMEM
+	help
+	  Registers the kernel's exception handler and debug memory with the
+	  EL3 monitor and reports the lock-up reason the monitor recorded
+	  before the last reset. Without it, a fault inside a firmware
+	  service such as the secure camera hangs the whole SoC silently.
+
 config EXYNOS9810_CP
 	bool "Exynos 9810 modem (CP) power and reset control"
 	depends on ARM64 && ARCH_EXYNOS
