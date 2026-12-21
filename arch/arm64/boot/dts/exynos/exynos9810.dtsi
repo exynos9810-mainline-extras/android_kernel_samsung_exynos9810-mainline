@@ -523,6 +523,15 @@
 			#clock-cells = <1>;
 		};
 
+		watchdog_cl0: watchdog@10050000 {
+			compatible = "samsung,exynos8-wdt";
+			reg = <0x10050000 0x100>;
+			interrupts = <GIC_SPI 464 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu_peris CLK_GOUT_BLK_PERIS_UID_WDT_CLUSTER0_IPCLKPORT_PCLK>;
+			clock-names = "watchdog";
+			samsung,syscon-phandle = <&pmu_system_controller>;
+		};
+
 		cmu_peric0: clock-controller@10400000 {
 			compatible = "samsung,exynos9810-cmu-peric0";
 			reg = <0x10400000 0x8000>;
