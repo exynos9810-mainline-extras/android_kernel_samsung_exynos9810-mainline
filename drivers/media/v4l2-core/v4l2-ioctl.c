@@ -2351,6 +2351,20 @@ static int v4l_querymenu(const struct v4l2_ioctl_ops *ops, struct file *file,
 	return -ENOTTY;
 }
 
+/*
+ * The legacy VIDIOC_{G,S}_CTRL ioctls are converted into a single extended
+ * control. Controls in the driver private range (V4L2_CID_PRIVATE_BASE) have
+ * no control class to put in "which", and check_ext_ctrls() rejects that
+ * value for extended controls, which broke every private control that the
+ * drivers receive through the legacy ioctls. Use the current value instead.
+ */
+static u32 legacy_ctrl_which(u32 id)
+{
+	u32 which = V4L2_CTRL_ID2WHICH(id);
+
+	return which == V4L2_CID_PRIVATE_BASE ? V4L2_CTRL_WHICH_CUR_VAL : which;
+}
+
 static int v4l_g_ctrl(const struct v4l2_ioctl_ops *ops, struct file *file,
 		      void *arg)
 {
@@ -2367,7 +2381,7 @@ static int v4l_g_ctrl(const struct v4l2_ioctl_ops *ops, struct file *file,
 	if (ops->vidioc_g_ext_ctrls == NULL)
 		return -ENOTTY;
 
-	ctrls.which = V4L2_CTRL_ID2WHICH(p->id);
+	ctrls.which = legacy_ctrl_which(p->id);
 	ctrls.count = 1;
 	ctrls.controls = &ctrl;
 	ctrl.id = p->id;
@@ -2399,7 +2413,7 @@ static int v4l_s_ctrl(const struct v4l2_ioctl_ops *ops, struct file *file,
 	if (ops->vidioc_s_ext_ctrls == NULL)
 		return -ENOTTY;
 
-	ctrls.which = V4L2_CTRL_ID2WHICH(p->id);
+	ctrls.which = legacy_ctrl_which(p->id);
 	ctrls.count = 1;
 	ctrls.controls = &ctrl;
 	ctrl.id = p->id;
