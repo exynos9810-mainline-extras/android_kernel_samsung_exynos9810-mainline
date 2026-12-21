@@ -25,6 +25,7 @@
 
 /* SiP call: tell the secure world a domain went up so it restores the DTZPC registers */
 #define SMC_CMD_PREPARE_PD_ONOFF	0x82000410
+#define PD_GET_IN_PD_DOWN		0
 #define PD_WAKEUP_PD_DOWN		1
 
 /* CMU_G3D registers touched by the G3D sequence */
@@ -144,9 +145,10 @@ static int exynos9810_pd_power_on(struct generic_pm_domain *genpd)
 		return ret;
 	}
 
-	pd_restore_regs(&pd->cmu_save);
-	pd_restore_regs(&pd->sysreg_save);
-
+	/*
+	 * The domain's TZPC registers come back secure-only; until the secure
+	 * world restores them the non-secure writes below raise an SError.
+	 */
 	if (pd->smc_addr) {
 		arm_smccc_smc(SMC_CMD_PREPARE_PD_ONOFF, PD_WAKEUP_PD_DOWN, pd->smc_addr, 0, 0, 0, 0, 0,
 			      &res);
@@ -154,6 +156,10 @@ static int exynos9810_pd_power_on(struct generic_pm_domain *genpd)
 			pr_warn("%s: secure world refused the DTZPC restore (%#lx)\n", genpd->name,
 				res.a0);
 	}
+
+	pd_restore_regs(&pd->cmu_save);
+	pd_restore_regs(&pd->sysreg_save);
+
 	return 0;
 }
 
@@ -168,6 +174,17 @@ static int exynos9810_pd_power_off(struct generic_pm_domain *genpd)
 
 	pd_save_regs(&pd->cmu_save);
 	pd_save_regs(&pd->sysreg_save);
+
+	/* the secure world keeps the DTZPC state of the domain across the power cycle */
+	if (pd->smc_addr) {
+		struct arm_smccc_res res;
+
+		arm_smccc_smc(SMC_CMD_PREPARE_PD_ONOFF, PD_GET_IN_PD_DOWN, pd->smc_addr, 0, 0, 0, 0, 0,
+			      &res);
+		if (res.a0)
+			pr_warn("%s: secure world refused the DTZPC save (%#lx)\n", genpd->name,
+				res.a0);
+	}
 
 	pd_rmw(pd->regs + PD_CONFIG, PD_MASK, 0);
 	ret = pd_wait(pd, 0);
@@ -218,6 +235,13 @@ static int exynos9810_pd_probe(struct platform_device *pdev)
 	pd = devm_kzalloc(dev, sizeof(*pd), GFP_KERNEL);
 	if (!pd)
 		return -ENOMEM;
+
+	/*
+	 * The platform bus attaches a node's power-domains parent as the domain
+	 * of its device, which would keep the parent on for good. The parent
+	 * is linked as a subdomain below instead.
+	 */
+	dev_pm_domain_detach(dev, false);
 
 	/* both windows are shared with the PMU/clock drivers: map without claiming */
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
@@ -316,6 +340,24 @@ static struct platform_driver exynos9810_pd_driver = {
 	.probe = exynos9810_pd_probe,
 };
 builtin_platform_driver(exynos9810_pd_driver);
+
+/*
+ * The 4.9 kernel powers the ISP domains down once boot is done and every
+ * wake-up then restores the DTZPC registers through the secure world; the
+ * secure camera monitor call relies on that. The generic domain code keeps
+ * a domain that was on at boot until all of its consumers have bound a
+ * driver, which never happens for the camera blocks without one, so release
+ * them here.
+ */
+static int __init exynos9810_pd_release(void)
+{
+	struct device_node *np;
+
+	for_each_compatible_node(np, NULL, "samsung,exynos9810-pd")
+		of_genpd_sync_state(np);
+	return 0;
+}
+late_initcall_sync(exynos9810_pd_release);
 
 MODULE_DESCRIPTION("Exynos 9810 local power domains");
 MODULE_LICENSE("GPL");
