@@ -18,6 +18,7 @@ obj-$(CONFIG_EXYNOS9810_ACPM)	+= exynos9810-acpm.o
 obj-$(CONFIG_EXYNOS9810_CP)	+= exynos9810-cp.o
 obj-$(CONFIG_EXYNOS9810_SECLOG)	+= exynos9810-seclog.o
 obj-$(CONFIG_EXYNOS9810_FLAT_SOC)	+= exynos9810-flat-soc.o
+obj-$(CONFIG_EXYNOS9810_SECURE_CAMERA_HEAP)	+= exynos9810-secure-camera-heap.o
 obj-$(CONFIG_EXYNOS9810_SECMEM)	+= exynos9810-secmem.o
 obj-$(CONFIG_EXYNOS9810_SRPMB)	+= exynos9810-srpmb.o
 obj-$(CONFIG_EXYNOS9810_USI_V2)	+= exynos9810-usi-v2.o
