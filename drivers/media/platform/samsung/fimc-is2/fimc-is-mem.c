@@ -282,7 +282,7 @@ static void *fimc_is_dma_init(struct platform_device *pdev)
 	ctx->dev = &pdev->dev;
 
 	/* a buffer must come out as one range of device addresses, however many pages it has */
-	ret = dma_set_mask_and_coherent(ctx->dev, DMA_BIT_MASK(36));
+	ret = dma_set_mask_and_coherent(ctx->dev, DMA_BIT_MASK(32));
 	if (ret) {
 		kfree(ctx);
 		return ERR_PTR(ret);
