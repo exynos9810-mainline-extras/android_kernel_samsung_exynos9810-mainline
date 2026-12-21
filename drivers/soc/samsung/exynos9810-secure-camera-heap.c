@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * dma-buf heap over the Exynos 9810 secure camera carve-out.
+ *
+ * S-Boot reserves a 30 MiB region at 0xe1900000 and protects it with the
+ * TZASC ("set_tzpc_secure_camera") so only the secure world and the
+ * camera/ISP masters can touch it. Samsung's 4.9 kernel exposed it as ION
+ * heap 11; the camera HAL allocates the iris sensor's raw buffers there,
+ * and the iris trustlet reads them. This heap hands out page-aligned chunks
+ * of that region as dma-bufs.
+ *
+ * Samsung's libion_exynos allocates through /dev/dma_heap/<name>, and for
+ * ION_FLAG_PROTECTED requests it appends "-secure" to the heap name, so the
+ * heap is called "secure_camera-secure".
+ *
+ * The CPU must never touch the region (the normal world would take an
+ * external abort), so there is no kernel mapping, no mmap and no cache
+ * maintenance: only attach/map for devices.
+ */
+
+#include <linux/dma-buf.h>
+#include <linux/dma-heap.h>
+#include <linux/dma-mapping.h>
+#include <linux/genalloc.h>
+#include <linux/module.h>
+#include <linux/of.h>
+#include <linux/of_address.h>
+#include <linux/platform_device.h>
+#include <linux/scatterlist.h>
+#include <linux/slab.h>
+
+struct sc_heap {
+	struct dma_heap	*heap;
+	struct gen_pool	*pool;
+};
+
+struct sc_buffer {
+	struct sc_heap	*sc;
+	unsigned long	addr;
+	size_t		len;
+};
+
+static struct sg_table *sc_map_dma_buf(struct dma_buf_attachment *att,
+				       enum dma_data_direction dir)
+{
+	struct sc_buffer *buf = att->dmabuf->priv;
+	struct sg_table *table;
+	int ret;
+
+	table = kzalloc(sizeof(*table), GFP_KERNEL);
+	if (!table)
+		return ERR_PTR(-ENOMEM);
+
+	ret = sg_alloc_table(table, 1, GFP_KERNEL);
+	if (ret) {
+		kfree(table);
+		return ERR_PTR(ret);
+	}
+	sg_set_page(table->sgl, pfn_to_page(PHYS_PFN(buf->addr)), buf->len, 0);
+
+	/* no CPU view of this memory exists, so no cache maintenance either */
+	ret = dma_map_sgtable(att->dev, table, dir, DMA_ATTR_SKIP_CPU_SYNC);
+	if (ret) {
+		sg_free_table(table);
+		kfree(table);
+		return ERR_PTR(ret);
+	}
+	return table;
+}
+
+static void sc_unmap_dma_buf(struct dma_buf_attachment *att,
+			     struct sg_table *table,
+			     enum dma_data_direction dir)
+{
+	dma_unmap_sgtable(att->dev, table, dir, DMA_ATTR_SKIP_CPU_SYNC);
+	sg_free_table(table);
+	kfree(table);
+}
+
+static int sc_mmap(struct dma_buf *dmabuf, struct vm_area_struct *vma)
+{
+	return -EPERM;
+}
+
+static void sc_release(struct dma_buf *dmabuf)
+{
+	struct sc_buffer *buf = dmabuf->priv;
+
+	gen_pool_free(buf->sc->pool, buf->addr, buf->len);
+	kfree(buf);
+}
+
+static const struct dma_buf_ops sc_buf_ops = {
+	.map_dma_buf	= sc_map_dma_buf,
+	.unmap_dma_buf	= sc_unmap_dma_buf,
+	.mmap		= sc_mmap,
+	.release	= sc_release,
+};
+
+static struct dma_buf *sc_allocate(struct dma_heap *heap, unsigned long len,
+				   u32 fd_flags, u64 heap_flags)
+{
+	struct sc_heap *sc = dma_heap_get_drvdata(heap);
+	DEFINE_DMA_BUF_EXPORT_INFO(exp_info);
+	struct sc_buffer *buf;
+	struct dma_buf *dmabuf;
+
+	len = PAGE_ALIGN(len);
+	if (!len)
+		return ERR_PTR(-EINVAL);
+
+	buf = kzalloc(sizeof(*buf), GFP_KERNEL);
+	if (!buf)
+		return ERR_PTR(-ENOMEM);
+
+	buf->addr = gen_pool_alloc(sc->pool, len);
+	if (!buf->addr) {
+		kfree(buf);
+		return ERR_PTR(-ENOMEM);
+	}
+	buf->sc = sc;
+	buf->len = len;
+
+	exp_info.exp_name = dma_heap_get_name(heap);
+	exp_info.ops = &sc_buf_ops;
+	exp_info.size = len;
+	exp_info.flags = fd_flags;
+	exp_info.priv = buf;
+
+	dmabuf = dma_buf_export(&exp_info);
+	if (IS_ERR(dmabuf)) {
+		gen_pool_free(sc->pool, buf->addr, len);
+		kfree(buf);
+	}
+	return dmabuf;
+}
+
+static const struct dma_heap_ops sc_heap_ops = {
+	.allocate = sc_allocate,
+};
+
+static int sc_probe(struct platform_device *pdev)
+{
+	struct dma_heap_export_info info = { };
+	struct device_node *np;
+	struct resource res;
+	struct sc_heap *sc;
+	int ret;
+
+	np = of_parse_phandle(pdev->dev.of_node, "memory-region", 0);
+	if (!np)
+		return dev_err_probe(&pdev->dev, -ENODEV, "no memory-region\n");
+	ret = of_address_to_resource(np, 0, &res);
+	of_node_put(np);
+	if (ret)
+		return ret;
+
+	sc = devm_kzalloc(&pdev->dev, sizeof(*sc), GFP_KERNEL);
+	if (!sc)
+		return -ENOMEM;
+
+	sc->pool = devm_gen_pool_create(&pdev->dev, PAGE_SHIFT, -1, NULL);
+	if (IS_ERR(sc->pool))
+		return PTR_ERR(sc->pool);
+	/* the pool hands out physical addresses; nothing is ever mapped */
+	ret = gen_pool_add(sc->pool, res.start, resource_size(&res), -1);
+	if (ret)
+		return ret;
+
+	info.name = "secure_camera-secure";
+	info.ops = &sc_heap_ops;
+	info.priv = sc;
+	sc->heap = dma_heap_add(&info);
+	if (IS_ERR(sc->heap))
+		return PTR_ERR(sc->heap);
+
+	dev_info(&pdev->dev, "secure camera heap: %pa + %#llx\n", &res.start,
+		 (unsigned long long)resource_size(&res));
+	return 0;
+}
+
+static const struct of_device_id sc_of_match[] = {
+	{ .compatible = "samsung,exynos9810-secure-camera-heap" },
+	{ }
+};
+MODULE_DEVICE_TABLE(of, sc_of_match);
+
+static struct platform_driver sc_driver = {
+	.probe	= sc_probe,
+	.driver	= {
+		.name		= "exynos9810-secure-camera-heap",
+		.of_match_table	= sc_of_match,
+		.suppress_bind_attrs = true,
+	},
+};
+builtin_platform_driver(sc_driver);
+
+MODULE_DESCRIPTION("Exynos 9810 secure camera carve-out dma-buf heap");
+MODULE_LICENSE("GPL");

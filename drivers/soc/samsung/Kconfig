@@ -122,6 +122,15 @@ config EXYNOS9810_SECMEM
 	  libraries (iris, DRM) use to turn a dma-buf fd into the physical
 	  address a trustlet needs.
 
+config EXYNOS9810_SECURE_CAMERA_HEAP
+	bool "Exynos 9810 secure camera carve-out heap"
+	depends on ARM64 && ARCH_EXYNOS && DMABUF_HEAPS
+	default ARCH_EXYNOS && ARM64 && DMABUF_HEAPS
+	help
+	  Exposes the TZASC-protected secure camera carve-out as the
+	  "secure_camera-secure" dma-buf heap. The camera HAL allocates the iris
+	  sensor's buffers there; the iris trustlet reads them.
+
 config EXYNOS9810_CP
 	bool "Exynos 9810 modem (CP) power and reset control"
 	depends on ARM64 && ARCH_EXYNOS

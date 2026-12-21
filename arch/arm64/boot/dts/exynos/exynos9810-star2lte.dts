@@ -66,6 +66,12 @@
 		default-blocked;
 	};
 
+	/* the iris sensor's buffers live in the TZASC-protected camera carve-out */
+	secure-camera-heap {
+		compatible = "samsung,exynos9810-secure-camera-heap";
+		memory-region = <&secure_camera>;
+	};
+
 	chosen {
 		stdout-path = "serial0:115200n8";
 		/* S-Boot rewrites this and appends its own arguments (see the live /proc/cmdline) */
@@ -226,7 +232,7 @@
 			no-map;
 		};
 
-		secure-camera@e1900000 {
+		secure_camera: secure-camera@e1900000 {
 			reg = <0x0 0xe1900000 0x1e00000>;
 			no-map;
 		};
