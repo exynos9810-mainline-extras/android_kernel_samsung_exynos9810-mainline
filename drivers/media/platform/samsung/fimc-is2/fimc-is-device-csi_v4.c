@@ -19,6 +19,7 @@
 #include <linux/videodev2.h>
 #include <linux/videodev2_exynos_camera.h>
 #include <linux/io.h>
+#include <linux/of_address.h>
 #include <linux/phy/phy.h>
 
 #include "fimc-is-debug.h"
@@ -1901,7 +1902,8 @@ int fimc_is_csi_probe(void *parent, u32 instance)
 	/* Get SFR base register */
 	pdev = device->pdev;
 
-	num_resource = of_property_count_elems_of_size(pdev->dev.of_node, "reg", sizeof(u32)) / 3;
+	/* the entries are two cells here, the 4.9 DT used three */
+	num_resource = of_address_count(pdev->dev.of_node);
 
 	mem_res = platform_get_resource(pdev, IORESOURCE_MEM, cnt_resource++);
 	if (!mem_res) {
