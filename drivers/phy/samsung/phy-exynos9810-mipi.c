@@ -36,6 +36,7 @@ struct exynos9810_mipi_phy_desc {
 
 struct exynos9810_mipi_phy {
 	struct device *dev;
+	bool keep_isolation;
 	void __iomem *rst_regs;
 	struct regmap *pmu;
 	struct exynos9810_mipi_phy_desc phys[MIPI_PHYS_MAX];
@@ -133,7 +134,11 @@ static int exynos9810_mipi_phy_power_off(struct phy *phy)
 
 	exynos9810_mipi_phy_reset(state, desc->rst_bit, false);
 
-	if (!--(*count))
+	/*
+	 * A D-PHY that is shared with the display (DSIM) must not be isolated
+	 * again, the panel link would die with it.
+	 */
+	if (!--(*count) && !state->keep_isolation)
 		ret = regmap_update_bits(state->pmu, desc->iso_offset,
 					 MIPI_PHY_ISO_BYPASS, 0);
 out:
@@ -180,6 +185,8 @@ static int exynos9810_mipi_phy_probe(struct platform_device *pdev)
 	state->pmu = syscon_regmap_lookup_by_phandle(np, "samsung,pmu-syscon");
 	if (IS_ERR(state->pmu))
 		return dev_err_probe(dev, PTR_ERR(state->pmu), "no PMU regmap\n");
+
+	state->keep_isolation = of_property_read_bool(np, "samsung,shared-with-display");
 
 	count = of_property_count_u32_elems(np, "isolation");
 	if (count <= 0 || count > MIPI_PHYS_MAX)
