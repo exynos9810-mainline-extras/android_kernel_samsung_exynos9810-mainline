@@ -835,6 +835,8 @@ int sensor_module_s_stream(struct v4l2_subdev *subdev, int enable)
 		if (ret == 0) {
 			subdev_pdp = sensor_peri->subdev_pdp;
 			if (subdev_pdp) {
+				memset(&fmt, 0, sizeof(fmt));
+				fmt.which = V4L2_SUBDEV_FORMAT_ACTIVE;
 				fmt.format.width = cfg->width;
 				fmt.format.height = cfg->height;
 

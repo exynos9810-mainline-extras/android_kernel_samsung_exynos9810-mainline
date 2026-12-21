@@ -2343,6 +2343,12 @@ static int fimc_is_sensor_s_format(void *qdevice,
 	device->image.window.height = height;
 	device->image.window.o_height = height;
 
+	/*
+	 * The v4l2 core validates these before it calls the sub-device, so the
+	 * fields the 4.9 driver left uninitialized must be valid now.
+	 */
+	memset(&subdev_format, 0, sizeof(subdev_format));
+	subdev_format.which = V4L2_SUBDEV_FORMAT_ACTIVE;
 	subdev_format.format.code = format->pixelformat;
 	subdev_format.format.field = format->field;
 	subdev_format.format.width = width;
