@@ -1513,7 +1513,12 @@ static int fimc_is_sensor_probe(struct platform_device *pdev)
 	device->dtp_check = false;
 #endif
 
-	ret = fimc_is_mem_init(&device->mem, device->pdev);
+	/*
+	 * The sensor devices are plain platform devices without an IOMMU;
+	 * buffers have to be mapped through the FIMC-IS core device, which
+	 * owns the ISP SysMMUs, to come out contiguous in device address space.
+	 */
+	ret = fimc_is_mem_init(&device->mem, core->pdev);
 	if (ret) {
 		merr("fimc_is_mem_probe is fail(%d)", device, ret);
 		goto p_err;

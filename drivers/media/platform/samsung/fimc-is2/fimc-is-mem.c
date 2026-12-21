@@ -30,6 +30,8 @@
 #include <linux/vmalloc.h>
 #include <linux/interrupt.h>
 #include <linux/of.h>
+#include <linux/of_platform.h>
+#include <linux/pm_runtime.h>
 #include <linux/dma-buf.h>
 
 #include "fimc-is-core.h"
@@ -290,6 +292,56 @@ static void *fimc_is_dma_init(struct platform_device *pdev)
 	return ctx;
 }
 
+/*
+ * The ISP SysMMUs only translate while they are runtime resumed, and the
+ * IOMMU core ties that to the master device, which is the FIMC-IS core.
+ * Sensor-only users (the secure camera, for one) never resume the core, so
+ * the users of this context take a reference on the SysMMUs themselves for as
+ * long as they need DMA: this replaces the iovmm_activate()/deactivate() of
+ * the vendor kernel.
+ */
+static int fimc_is_dma_resume(void *ctx)
+{
+	struct fimc_is_mem_ctx *alloc_ctx = ctx;
+	struct device_node *np;
+	int i = 0, ret = 0;
+
+	while ((np = of_parse_phandle(alloc_ctx->dev->of_node, "iommus", i++))) {
+		struct platform_device *sysmmu = of_find_device_by_node(np);
+
+		of_node_put(np);
+		if (!sysmmu)
+			continue;
+
+		/* the usage count is raised even on failure, suspend always drops it */
+		if (pm_runtime_get_sync(&sysmmu->dev) < 0) {
+			dev_warn(&sysmmu->dev, "failed to resume the SysMMU\n");
+			ret = -EIO;
+		}
+		put_device(&sysmmu->dev);
+	}
+
+	return ret;
+}
+
+static void fimc_is_dma_suspend(void *ctx)
+{
+	struct fimc_is_mem_ctx *alloc_ctx = ctx;
+	struct device_node *np;
+	int i = 0;
+
+	while ((np = of_parse_phandle(alloc_ctx->dev->of_node, "iommus", i++))) {
+		struct platform_device *sysmmu = of_find_device_by_node(np);
+
+		of_node_put(np);
+		if (!sysmmu)
+			continue;
+
+		pm_runtime_put_sync(&sysmmu->dev);
+		put_device(&sysmmu->dev);
+	}
+}
+
 static void fimc_is_dma_deinit(void *ctx)
 {
 	kfree(ctx);
@@ -366,6 +418,8 @@ err_pages:
 const struct fimc_is_mem_ops fimc_is_mem_ops_dma = {
 	.init			= fimc_is_dma_init,
 	.cleanup		= fimc_is_dma_deinit,
+	.resume			= fimc_is_dma_resume,
+	.suspend		= fimc_is_dma_suspend,
 	.alloc			= fimc_is_dma_alloc,
 };
 
