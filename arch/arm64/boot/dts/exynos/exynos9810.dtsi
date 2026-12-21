@@ -473,6 +473,11 @@
 		interrupts = <GIC_SPI 460 IRQ_TYPE_EDGE_RISING>;
 	};
 
+	/* /dev/s5p-smem: dma-buf fd to physical address, for TEE clients */
+	secmem {
+		compatible = "samsung,exynos9810-secmem";
+	};
+
 	soc: soc@0 {
 		/* populated flat by exynos9810-flat-soc.c, not as a simple-bus */
 		compatible = "samsung,exynos9810-soc";
