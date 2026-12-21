@@ -24,3 +24,4 @@ obj-$(CONFIG_EXYNOS9810_SRPMB)	+= exynos9810-srpmb.o
 obj-$(CONFIG_EXYNOS9810_USI_V2)	+= exynos9810-usi-v2.o
 obj-$(CONFIG_EXYNOS9810_DECON_TAKEOVER)	+= exynos9810-decon-takeover.o
 obj-$(CONFIG_EXYNOS9810_PD)	+= exynos9810-pd.o
+obj-$(CONFIG_EXYNOS9810_EL3_MON)	+= exynos9810-el3-mon.o
