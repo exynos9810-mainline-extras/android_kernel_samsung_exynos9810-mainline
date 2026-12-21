@@ -75,7 +75,7 @@
 	chosen {
 		stdout-path = "serial0:115200n8";
 		/* S-Boot rewrites this and appends its own arguments (see the live /proc/cmdline) */
-		bootargs = "ignore_loglevel clk_ignore_unused pd_ignore_unused";
+		bootargs = "ignore_loglevel clk_ignore_unused";
 		#address-cells = <2>;
 		#size-cells = <1>;
 		ranges;

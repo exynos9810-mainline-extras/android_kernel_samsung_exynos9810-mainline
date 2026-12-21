@@ -75,7 +75,7 @@ CONFIG_ARM64_PSEUDO_NMI=y
 CONFIG_RANDOMIZE_BASE=y
 # CONFIG_RANDOMIZE_MODULE_REGION_FULL is not set
 CONFIG_UNWIND_PATCH_PAC_INTO_SCS=y
-CONFIG_CMDLINE="clk_ignore_unused pd_ignore_unused ignore_loglevel exynos9810_seclog.recovery_after=0 exynos9810_seclog.arm_recovery=1 s3c2410_wdt.tmr_atboot=1 s3c2410_wdt.tmr_margin=15 firmware_class.path=/vendor/firmware"
+CONFIG_CMDLINE="clk_ignore_unused ignore_loglevel exynos9810_seclog.recovery_after=0 exynos9810_seclog.arm_recovery=1 s3c2410_wdt.tmr_atboot=1 s3c2410_wdt.tmr_margin=15 firmware_class.path=/vendor/firmware"
 CONFIG_CMDLINE_EXTEND=y
 # CONFIG_EFI is not set
 CONFIG_HIBERNATION=y
