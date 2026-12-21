@@ -116,6 +116,8 @@ console_initcall(seclog_console_init);
  */
 #define PMU_INFORM2		0x0808
 #define PMU_INFORM3		0x080c
+#define PMU_RST_STAT		0x0404
+#define PMU_RST_STAT_WDT_CL0	BIT(24)
 #define SEC_POWER_RESET		0x12345678
 #define SEC_RESET_REASON_BASE	0x12345670
 
@@ -128,13 +130,29 @@ MODULE_PARM_DESC(recovery_after, "reboot to recovery when uptime reaches this ma
 
 
 
+/*
+ * Bring-up aid: "exynos9810_seclog.arm_recovery=1" leaves the recovery reboot reason
+ * in INFORM3 for the whole run. A reset the kernel never got to announce (hardware
+ * watchdog bite after a bus lock-up) then lands in the recovery by itself; every
+ * orderly reboot or power off overwrites it with its own reason below.
+ */
+static bool arm_recovery;
+module_param(arm_recovery, bool, 0444);
+MODULE_PARM_DESC(arm_recovery, "boot the recovery after any reset the kernel did not announce");
+
 static int seclog_reboot_notify(struct notifier_block *nb, unsigned long action, void *data)
 {
 	const char *cmd = data;
 	u32 reason = 0;
 
-	if (!seclog_pmu || action == SYS_POWER_OFF || action == SYS_HALT)
+	if (!seclog_pmu)
 		return NOTIFY_DONE;
+
+	if (action == SYS_POWER_OFF || action == SYS_HALT) {
+		if (arm_recovery)
+			regmap_write(seclog_pmu, PMU_INFORM3, 0);
+		return NOTIFY_DONE;
+	}
 
 	if (cmd) {
 		if (!strcmp(cmd, "recovery"))
@@ -207,6 +225,23 @@ static int __init seclog_reboot_init(void)
 		return 0;
 	}
 	register_reboot_notifier(&seclog_reboot_nb);
+	if (arm_recovery) {
+		unsigned int rst_stat = 0;
+
+		regmap_write(seclog_pmu, PMU_INFORM2, SEC_POWER_RESET);
+		regmap_write(seclog_pmu, PMU_INFORM3, SEC_RESET_REASON_BASE | 0x4);
+
+		/*
+		 * S-Boot starts the normal image after a watchdog reset whatever INFORM3 says,
+		 * so come back up once more, announced, to land in the recovery.
+		 */
+		regmap_read(seclog_pmu, PMU_RST_STAT, &rst_stat);
+		pr_info("seclog: reset status 0x%08x\n", rst_stat);
+		if (rst_stat & PMU_RST_STAT_WDT_CL0) {
+			pr_emerg("seclog: previous reset was a watchdog bite, rebooting to recovery\n");
+			kernel_restart("recovery");
+		}
+	}
 	atomic_notifier_chain_register(&panic_notifier_list, &seclog_panic_nb);
 
 	if (recovery_after) {
