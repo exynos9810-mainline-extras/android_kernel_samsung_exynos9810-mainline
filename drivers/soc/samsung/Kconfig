@@ -113,6 +113,15 @@ config EXYNOS9810_SRPMB
 	  LDFW) against the UFS RPMB well-known LU. Required for the TEE to
 	  authorize trustlets.
 
+config EXYNOS9810_SECMEM
+	bool "Exynos 9810 secure memory helper (/dev/s5p-smem)"
+	depends on ARM64 && ARCH_EXYNOS
+	default ARCH_EXYNOS && ARM64
+	help
+	  Provides /dev/s5p-smem, which Samsung's secure-world client
+	  libraries (iris, DRM) use to turn a dma-buf fd into the physical
+	  address a trustlet needs.
+
 config EXYNOS9810_CP
 	bool "Exynos 9810 modem (CP) power and reset control"
 	depends on ARM64 && ARCH_EXYNOS
