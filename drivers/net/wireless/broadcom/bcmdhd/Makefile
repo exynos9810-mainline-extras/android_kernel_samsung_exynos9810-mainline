@@ -1960,6 +1960,9 @@ ccflags-y += -I$(BCMDHD_SRC)/include -I$(BCMDHD_SRC)
 ccflags-y += $(call cc-option, -Wunused-but-set-variable)
 ccflags-y += $(call cc-option, -Wmaybe-uninitialized)
 ccflags-y += -Wno-array-bounds
+# the Broadcom sources index one-element trailing arrays everywhere; with UBSAN_TRAP a
+# received GAS action frame otherwise panics the kernel (wl_cfg80211_is_dpp_gas_action)
+ccflags-y += $(call cc-option, -fno-sanitize=array-bounds)
 ccflags-y += $(call cc-option, -Wno-unused-but-set-global)
 ccflags-y += -Wno-date-time
 ccflags-y += -Wno-implicit-fallthrough
