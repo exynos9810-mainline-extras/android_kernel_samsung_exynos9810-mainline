@@ -742,7 +742,8 @@ int open_vctx(struct file *file,
 	snprintf((*vctx)->queue.name, sizeof((*vctx)->queue.name), "%s", name);
 	(*vctx)->state = BIT(FIMC_IS_VIDEO_CLOSE);
 
-	file->private_data = *vctx;
+	v4l2_fh_init(&(*vctx)->fh, &video->vd);
+	v4l2_fh_add(&(*vctx)->fh, file);
 
 p_err:
 	return ret;
@@ -754,8 +755,9 @@ int close_vctx(struct file *file,
 {
 	int ret = 0;
 
+	v4l2_fh_del(&vctx->fh, file);
+	v4l2_fh_exit(&vctx->fh);
 	vfree(vctx);
-	file->private_data = NULL;
 	ret = vref_put(video, NULL);
 
 	return ret;

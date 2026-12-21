@@ -284,6 +284,8 @@ struct fimc_is_queue {
 };
 
 struct fimc_is_video_ctx {
+	/* file->private_data points here, the V4L2 core wants a v4l2_fh first */
+	struct v4l2_fh			fh;
 	struct fimc_is_queue		queue;
 	u32				instance;
 	u32				refcount;
