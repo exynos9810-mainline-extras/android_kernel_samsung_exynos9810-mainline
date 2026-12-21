@@ -14,6 +14,7 @@
 #include <linux/errno.h>
 #include <linux/of.h>
 #include <linux/mutex.h>
+#include <linux/pm_runtime.h>
 
 #include <media/v4l2-subdev.h>
 
@@ -808,6 +809,13 @@ static int pdp_probe(struct platform_device *pdev)
 	if (!pdp->workqueue)
 		probe_warn("failed to alloc PDP own workqueue, will be use global one");
 #endif
+	/*
+	 * The block shares the ISP-PRE domain with the sensor interfaces,
+	 * which power it. With runtime PM left disabled the core treats the
+	 * device as always active and the domain could never be switched off.
+	 */
+	pm_runtime_enable(&pdev->dev);
+
 	probe_info("%s(%s)\n", __func__, dev_name(&pdev->dev));
 
 	return ret;
