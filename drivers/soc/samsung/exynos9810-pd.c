@@ -58,6 +58,8 @@ struct exynos9810_pd {
 	struct clk_bulk_data *clks;	/* clocks the domain's bus bridges need while it changes state */
 	int num_clks;
 	u32 smc_addr;			/* DTZPC register the secure world restores, 0: none */
+	bool keep_on;			/* never power down again once a device has used the domain */
+	bool used;
 	const struct exynos9810_pd_data *data;
 };
 
@@ -159,6 +161,7 @@ static int exynos9810_pd_power_on(struct generic_pm_domain *genpd)
 
 	pd_restore_regs(&pd->cmu_save);
 	pd_restore_regs(&pd->sysreg_save);
+	pd->used = true;
 
 	return 0;
 }
@@ -167,6 +170,15 @@ static int exynos9810_pd_power_off(struct generic_pm_domain *genpd)
 {
 	struct exynos9810_pd *pd = to_pd(genpd);
 	int ret;
+
+	/*
+	 * The ISP domains power down cleanly only while nothing has used them
+	 * (that is how the unused domains are shut at boot). After a camera
+	 * session the request stalls in the PMU and leaves the domain half way
+	 * down, which wedges the next access, so keep it on from then on.
+	 */
+	if (pd->keep_on && pd->used)
+		return -EBUSY;
 
 	ret = clk_bulk_prepare_enable(pd->num_clks, pd->clks);
 	if (ret)
@@ -271,6 +283,7 @@ static int exynos9810_pd_probe(struct platform_device *pdev)
 
 	pd->data = of_device_get_match_data(dev);
 	of_property_read_u32(dev->of_node, "samsung,tz-smc", &pd->smc_addr);
+	pd->keep_on = of_property_read_bool(dev->of_node, "samsung,keep-on-after-use");
 	if (pd->data && (pd->data->pre_on || pd->data->post_off) && !pd->cmu)
 		return dev_err_probe(dev, -EINVAL, "this domain needs its clock controller\n");
 
