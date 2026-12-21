@@ -66,6 +66,8 @@
 		isolation = <0x70c>;
 		reg = <0x16210500 0x4>;
 		reset = <0>;
+		/* the display's DSIM uses the same D-PHY and its isolation bit */
+		samsung,shared-with-display;
 		#phy-cells = <1>;
 	};
 
