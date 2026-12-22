@@ -32,6 +32,7 @@
 #include <drm/drm_gem_dma_helper.h>
 #include <drm/drm_gem_framebuffer_helper.h>
 #include <drm/drm_managed.h>
+#include <drm/drm_modeset_helper.h>
 #include <drm/drm_print.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_simple_kms_helper.h>
@@ -587,6 +588,26 @@ static void decon_remove(struct platform_device *pdev)
 	drm_atomic_helper_shutdown(&ctx->drm);
 }
 
+/*
+ * The scanout has to stop before the SysMMU underneath it is suspended, else
+ * DECON hangs mid-frame and takes the DSIM command path with it.
+ */
+static int decon_suspend(struct device *dev)
+{
+	struct exynos9810_decon *ctx = dev_get_drvdata(dev);
+
+	return drm_mode_config_helper_suspend(&ctx->drm);
+}
+
+static int decon_resume(struct device *dev)
+{
+	struct exynos9810_decon *ctx = dev_get_drvdata(dev);
+
+	return drm_mode_config_helper_resume(&ctx->drm);
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(decon_pm_ops, decon_suspend, decon_resume);
+
 static const struct of_device_id decon_of_match[] = {
 	{ .compatible = "samsung,exynos9810-decon" },
 	{ }
@@ -599,6 +620,7 @@ static struct platform_driver decon_platform_driver = {
 	.driver = {
 		.name = "exynos9810-decon",
 		.of_match_table = decon_of_match,
+		.pm = pm_sleep_ptr(&decon_pm_ops),
 		.suppress_bind_attrs = true,
 	},
 };
