@@ -40,11 +40,18 @@
 #define SEC_TS_CMD_CLEAR_EVENT_STACK	0x62
 #define SEC_TS_READ_FW_VERSION		0xa3
 #define SEC_TS_CMD_SPONGE_WRITE_PARAM	0x91
+#define SEC_TS_CMD_SPONGE_READ_PARAM	0x92
 #define SEC_TS_CMD_SPONGE_NOTIFY	0x93
 #define SEC_TS_READ_TS_STATUS		0xaf
 #define SEC_TS_CMD_SET_POWER_MODE	0xe4
 
 #define SEC_TS_SPONGE_MODE_FORCE_KEY	BIT(6)
+/* offsets of the gesture firmware's parameters */
+#define SEC_TS_SPONGE_PRESSURE_LEVEL	0x5e
+#define SEC_TS_SPONGE_PRESSURE_THD_HIGH	0x84
+#define SEC_TS_SPONGE_PRESSURE_THD_LOW	0x86
+
+#define SEC_TS_PRESSURE_LEVELS		5
 /* the wakeup gesture mode register takes the sponge mode bits shifted down */
 #define SEC_TS_WAKEUP_FORCE_KEY		(SEC_TS_SPONGE_MODE_FORCE_KEY >> 1)
 
@@ -145,6 +152,7 @@ struct sec_ts {
 	unsigned long active;		/* bitmap of touches that are down */
 	bool home_key;			/* pressure sensing home button */
 	bool low_power;			/* suspended as a wakeup source */
+	u8 pressure_level;		/* 1..5, 0 leaves the firmware's own */
 };
 
 /* Register read: command byte, repeated start, data */
@@ -268,6 +276,17 @@ static int sec_ts_enter_low_power(struct sec_ts *ts)
 	return sec_ts_write(ts, SEC_TS_CMD_CLEAR_EVENT_STACK, NULL, 0);
 }
 
+static int sec_ts_set_pressure_level(struct sec_ts *ts, u8 level)
+{
+	const u8 param[] = { SEC_TS_SPONGE_PRESSURE_LEVEL, 0x00, level };
+	int ret;
+
+	ret = sec_ts_write(ts, SEC_TS_CMD_SPONGE_WRITE_PARAM, param, sizeof(param));
+	if (ret)
+		return ret;
+	return sec_ts_write(ts, SEC_TS_CMD_SPONGE_NOTIFY, NULL, 0);
+}
+
 /* Everything the controller forgets on a reset */
 static int sec_ts_configure(struct sec_ts *ts)
 {
@@ -281,6 +300,10 @@ static int sec_ts_configure(struct sec_ts *ts)
 		if (ret)
 			dev_warn(&ts->client->dev,
 				 "cannot enable the home button (%d)\n", ret);
+		if (ts->pressure_level &&
+		    sec_ts_set_pressure_level(ts, ts->pressure_level))
+			dev_warn(&ts->client->dev,
+				 "cannot set the home button pressure\n");
 	}
 	return sec_ts_write(ts, SEC_TS_CMD_SENSE_ON, NULL, 0);
 }
@@ -449,6 +472,70 @@ static int sec_ts_power_on(struct sec_ts *ts)
 	msleep(70);
 	return 0;
 }
+
+static ssize_t home_button_pressure_show(struct device *dev,
+					 struct device_attribute *attr, char *buf)
+{
+	static const u8 param[] = { SEC_TS_SPONGE_PRESSURE_LEVEL, 0x00 };
+	struct sec_ts *ts = dev_get_drvdata(dev);
+	u8 level;
+	int ret;
+
+	/* ask the controller, it has a level of its own until one is written */
+	mutex_lock(&ts->lock);
+	ret = sec_ts_write(ts, SEC_TS_CMD_SPONGE_READ_PARAM, param, sizeof(param));
+	if (!ret) {
+		msleep(20);
+		ret = sec_ts_read(ts, SEC_TS_CMD_SPONGE_READ_PARAM, &level, 1);
+	}
+	mutex_unlock(&ts->lock);
+	if (ret)
+		return ret;
+
+	return sysfs_emit(buf, "%u\n", level);
+}
+
+static ssize_t home_button_pressure_store(struct device *dev,
+					  struct device_attribute *attr,
+					  const char *buf, size_t count)
+{
+	struct sec_ts *ts = dev_get_drvdata(dev);
+	u8 level;
+	int ret;
+
+	ret = kstrtou8(buf, 10, &level);
+	if (ret)
+		return ret;
+	if (level < 1 || level > SEC_TS_PRESSURE_LEVELS)
+		return -EINVAL;
+
+	mutex_lock(&ts->lock);
+	ret = sec_ts_set_pressure_level(ts, level);
+	if (!ret)
+		ts->pressure_level = level;
+	mutex_unlock(&ts->lock);
+	return ret ? ret : count;
+}
+static DEVICE_ATTR_RW(home_button_pressure);
+
+static struct attribute *sec_ts_attrs[] = {
+	&dev_attr_home_button_pressure.attr,
+	NULL
+};
+
+static umode_t sec_ts_attr_is_visible(struct kobject *kobj, struct attribute *attr,
+				      int n)
+{
+	struct sec_ts *ts = dev_get_drvdata(kobj_to_dev(kobj));
+
+	return ts && ts->home_key ? attr->mode : 0;
+}
+
+static const struct attribute_group sec_ts_group = {
+	.attrs = sec_ts_attrs,
+	.is_visible = sec_ts_attr_is_visible,
+};
+__ATTRIBUTE_GROUPS(sec_ts);
 
 static int sec_ts_probe(struct i2c_client *client)
 {
@@ -620,6 +707,7 @@ static struct i2c_driver sec_ts_driver = {
 	.driver = {
 		.name = "sec_ts",
 		.of_match_table = sec_ts_of_match,
+		.dev_groups = sec_ts_groups,
 		.pm = pm_sleep_ptr(&sec_ts_pm),
 	},
 	.probe = sec_ts_probe,
