@@ -1095,6 +1095,31 @@
 			status = "disabled";
 		};
 
+		/* USI wrapper of the PERIC0 USI01 block: spi@10470000 (SW_CONF at 0x1041100c) */
+		usi_peric0_1: usi@1041100c {
+			compatible = "samsung,exynos-usi-v2";
+			reg = <0x1041100c 0x4>;
+			clocks = <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_USI01_USI_IPCLKPORT_PCLK>,
+				 <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI01_USI_IPCLKPORT_CLK>;
+			usi_v2_mode = "spi";
+			status = "disabled";
+		};
+
+		spi_peric0_1: spi@10470000 {
+			compatible = "samsung,exynos9810-spi";
+			reg = <0x10470000 0x100>;
+			interrupts = <GIC_SPI 400 IRQ_TYPE_LEVEL_HIGH>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_USI01_USI_IPCLKPORT_PCLK>,
+				 <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_USI01_USI_IPCLKPORT_IPCLK>;
+			clock-names = "spi", "spi_busclk0";
+			/* the divider behind spi_busclk0 runs from 26 MHz otherwise */
+			assigned-clocks = <&cmu_peric0 CLK_MUX_CLKCMU_PERIC0_IP_USER>;
+			assigned-clock-parents = <&cmu_top CLK_CLKCMU_PERIC0_IP>;
+			status = "disabled";
+		};
+
 		/* USI wrapper of the PERIC0 USI03 block: hsi2c@104b0000 (SW_CONF at 0x1041101c) */
 		usi_peric0_3: usi@1041101c {
 			compatible = "samsung,exynos-usi-v2";
