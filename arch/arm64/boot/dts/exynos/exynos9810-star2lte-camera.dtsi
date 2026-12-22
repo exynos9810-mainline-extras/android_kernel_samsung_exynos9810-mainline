@@ -153,6 +153,15 @@
 		pinctrl-0 = <>;
 		pinctrl-1 = <>;
 		memory-region = <&fimc_is_lib>;
+		/*
+		 * The bus of the CSIS receivers and their DMA is left at 25 MHz by
+		 * the boot firmware, which overflows on the first burst. Run it at
+		 * the rate the 4.9 kernel had while streaming.
+		 */
+		assigned-clocks = <&cmu_top CLK_MUX_CLKCMU_ISPPRE_BUS>,
+			<&cmu_top CLK_CLKCMU_ISPPRE_BUS>;
+		assigned-clock-parents = <&cmu_top CLK_DIV_PLL_SHARED4_DIV2>, <0>;
+		assigned-clock-rates = <0>, <333125000>;
 		clocks = <&cmu_isphq CLK_GOUT_ISPHQ_ISPHQ_QCH>,
 			<&cmu_isphq CLK_GOUT_ISPHQ_ISPHQ_C2COM_QCH>,
 			<&cmu_isphq CLK_MUX_CLKCMU_ISPHQ_BUS_USER>,
