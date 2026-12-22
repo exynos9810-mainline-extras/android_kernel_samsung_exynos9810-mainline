@@ -8,6 +8,10 @@
  * The factory/self-test command interface (/sys/class/sec/tsp/cmd) and the firmware flasher
  * of the vendor driver are separate pieces and not part of this file.
  *
+ * On panels with a pressure sensor under the display, the controller's gesture
+ * firmware ("sponge") detects a hard press on the home button area. It is
+ * reported as KEY_HOMEPAGE.
+ *
  * Event stream: command 0x60 reads one 8 byte event, 0x61 the remaining ones (the count is
  * in the last byte of the first event).
  */
@@ -33,13 +37,21 @@
 #define SEC_TS_READ_ALL_EVENT		0x61
 #define SEC_TS_CMD_CLEAR_EVENT_STACK	0x62
 #define SEC_TS_READ_FW_VERSION		0xa3
+#define SEC_TS_CMD_SPONGE_WRITE_PARAM	0x91
+#define SEC_TS_CMD_SPONGE_NOTIFY	0x93
 #define SEC_TS_READ_TS_STATUS		0xaf
+
+#define SEC_TS_SPONGE_MODE_FORCE_KEY	BIT(6)
 
 #define SEC_TS_STATUS_BOOT_MODE		0x10
 #define SEC_TS_STATUS_APP_MODE		0x20
 
 #define SEC_TS_COORDINATE_EVENT		0
 #define SEC_TS_STATUS_EVENT		1
+#define SEC_TS_GESTURE_EVENT		2
+
+#define SEC_TS_GESTURE_CODE_FORCE	2
+#define SEC_TS_GESTURE_FORCE_RELEASED	1
 
 #define TYPE_STATUS_EVENT_ERR		1
 #define TYPE_STATUS_EVENT_INFO		2
@@ -84,6 +96,20 @@ struct sec_ts_event_status {
 	u8 reserved_2:2;
 } __packed;
 
+struct sec_ts_event_gesture {
+	u8 eid:2;
+	u8 stype:4;
+	u8 sf:2;
+	u8 gesture_id;
+	u8 gesture_data_1;
+	u8 gesture_data_2;
+	u8 gesture_data_3;
+	u8 gesture_data_4;
+	u8 reserved_1;
+	u8 left_event_5_0:6;
+	u8 reserved_2:2;
+} __packed;
+
 struct sec_ts_event_coordinate {
 	u8 eid:2;
 	u8 tid:4;
@@ -109,6 +135,7 @@ struct sec_ts {
 	u16 max_x, max_y;
 	u16 touch_functions;
 	unsigned long active;		/* bitmap of touches that are down */
+	bool home_key;			/* pressure sensing home button */
 };
 
 /* Register read: command byte, repeated start, data */
@@ -131,11 +158,11 @@ static int sec_ts_read(struct sec_ts *ts, u8 reg, void *data, int len)
 
 static int sec_ts_write(struct sec_ts *ts, u8 reg, const void *data, int len)
 {
-	u8 buf[3];
+	u8 buf[4];
 	struct i2c_msg msg = { .addr = ts->client->addr, .len = len + 1, .buf = buf };
 	int ret = -EIO, i;
 
-	if (len > 2)
+	if (len > 3)
 		return -EINVAL;
 	buf[0] = reg;
 	if (len)
@@ -159,6 +186,8 @@ static void sec_ts_release_all(struct sec_ts *ts)
 		input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, false);
 	}
 	ts->active = 0;
+	if (ts->home_key)
+		input_report_key(ts->input, KEY_HOMEPAGE, 0);
 	input_report_key(ts->input, BTN_TOUCH, 0);
 	input_report_key(ts->input, BTN_TOOL_FINGER, 0);
 	input_sync(ts->input);
@@ -184,6 +213,19 @@ static int sec_ts_wait_for_ready(struct sec_ts *ts)
 	return -ETIMEDOUT;
 }
 
+/* Have the gesture firmware watch for a hard press on the home button */
+static int sec_ts_enable_home_key(struct sec_ts *ts)
+{
+	/* 16 bit parameter offset, then the value */
+	static const u8 mode[] = { 0x00, 0x00, SEC_TS_SPONGE_MODE_FORCE_KEY };
+	int ret;
+
+	ret = sec_ts_write(ts, SEC_TS_CMD_SPONGE_WRITE_PARAM, mode, sizeof(mode));
+	if (ret)
+		return ret;
+	return sec_ts_write(ts, SEC_TS_CMD_SPONGE_NOTIFY, NULL, 0);
+}
+
 /* Everything the controller forgets on a reset */
 static int sec_ts_configure(struct sec_ts *ts)
 {
@@ -192,6 +234,12 @@ static int sec_ts_configure(struct sec_ts *ts)
 	ret = sec_ts_write(ts, SEC_TS_CMD_SET_TOUCHFUNCTION, &ts->touch_functions, 2);
 	if (ret)
 		return ret;
+	if (ts->home_key) {
+		ret = sec_ts_enable_home_key(ts);
+		if (ret)
+			dev_warn(&ts->client->dev,
+				 "cannot enable the home button (%d)\n", ret);
+	}
 	return sec_ts_write(ts, SEC_TS_CMD_SENSE_ON, NULL, 0);
 }
 
@@ -233,6 +281,17 @@ static void sec_ts_handle_coordinate(struct sec_ts *ts, const u8 *buf)
 
 	input_report_key(ts->input, BTN_TOUCH, ts->active != 0);
 	input_report_key(ts->input, BTN_TOOL_FINGER, ts->active != 0);
+}
+
+static void sec_ts_handle_gesture(struct sec_ts *ts, const u8 *buf)
+{
+	const struct sec_ts_event_gesture *g = (const void *)buf;
+
+	dev_dbg(&ts->client->dev, "gesture %8ph\n", buf);
+
+	if (ts->home_key && g->stype == SEC_TS_GESTURE_CODE_FORCE)
+		input_report_key(ts->input, KEY_HOMEPAGE,
+				 g->gesture_id != SEC_TS_GESTURE_FORCE_RELEASED);
 }
 
 static void sec_ts_handle_status(struct sec_ts *ts, const u8 *buf)
@@ -284,6 +343,9 @@ static irqreturn_t sec_ts_irq(int irq, void *data)
 			break;
 		case SEC_TS_STATUS_EVENT:
 			sec_ts_handle_status(ts, events[i]);
+			break;
+		case SEC_TS_GESTURE_EVENT:
+			sec_ts_handle_gesture(ts, events[i]);
 			break;
 		}
 	}
@@ -369,6 +431,7 @@ static int sec_ts_probe(struct i2c_client *client)
 		ts->max_y = size[1] - 1;
 	}
 	ts->touch_functions = SEC_TS_DEFAULT_FUNCTIONS;
+	ts->home_key = of_property_read_bool(dev->of_node, "sec,pressure-home-key");
 
 	/* The supplies are optional until the PMIC (S2MPS18) is ported: S-Boot leaves them on */
 	ts->supplies[0].supply = "vdd";
@@ -409,6 +472,8 @@ static int sec_ts_probe(struct i2c_client *client)
 	__set_bit(INPUT_PROP_DIRECT, ts->input->propbit);
 	input_set_capability(ts->input, EV_KEY, BTN_TOUCH);
 	input_set_capability(ts->input, EV_KEY, BTN_TOOL_FINGER);
+	if (ts->home_key)
+		input_set_capability(ts->input, EV_KEY, KEY_HOMEPAGE);
 	input_set_abs_params(ts->input, ABS_MT_POSITION_X, 0, ts->max_x, 0, 0);
 	input_set_abs_params(ts->input, ABS_MT_POSITION_Y, 0, ts->max_y, 0, 0);
 	input_set_abs_params(ts->input, ABS_MT_TOUCH_MAJOR, 0, 255, 0, 0);
