@@ -133,13 +133,21 @@ int s2mpb02_ir_led_max_time(u32 max_time)
 	if (!led)
 		return -ENODEV;
 
-	/* clear the "IR LED max time" interrupt and arm or disarm the timer */
-	ret = regmap_update_bits(led->regmap, S2MPB02_REG_FLED_CTRL2, FLED_CTRL2_MAX_TIME_CLEAR, 0);
+	/*
+	 * Release a tripped "IR LED max time" protection and re-arm the timer.
+	 * A tripped strobe stays dark until it is told to start over, so write
+	 * the clear bit even though it already reads as zero and switch the
+	 * timer off before switching it on again, as the 4.9 driver does.
+	 */
+	ret = regmap_write_bits(led->regmap, S2MPB02_REG_FLED_CTRL2, FLED_CTRL2_MAX_TIME_CLEAR, 0);
 	if (ret)
 		return ret;
-	ret = regmap_update_bits(led->regmap, S2MPB02_REG_FLED_TIME2, FLED_TIME2_IRMAX_TIMER_EN,
-				 max_time ? FLED_TIME2_IRMAX_TIMER_EN : 0);
+	ret = regmap_update_bits(led->regmap, S2MPB02_REG_FLED_TIME2, FLED_TIME2_IRMAX_TIMER_EN, 0);
 	if (ret || !max_time)
+		return ret;
+	ret = regmap_update_bits(led->regmap, S2MPB02_REG_FLED_TIME2, FLED_TIME2_IRMAX_TIMER_EN,
+				 FLED_TIME2_IRMAX_TIMER_EN);
+	if (ret)
 		return ret;
 
 	return regmap_update_bits(led->regmap, S2MPB02_REG_FLED_IRON2, FLED_IRON2_MAX_TIME,
