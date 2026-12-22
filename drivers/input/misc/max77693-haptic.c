@@ -10,6 +10,7 @@
  */
 
 #include <linux/err.h>
+#include <linux/hrtimer.h>
 #include <linux/init.h>
 #include <linux/i2c.h>
 #include <linux/regmap.h>
@@ -29,6 +30,7 @@
 #include <linux/mfd/max77843-private.h>
 
 #define MAX_MAGNITUDE_SHIFT	16
+#define MAX77693_HAPTIC_MAX_EFFECTS	16
 
 enum max77693_haptic_motor_type {
 	MAX77693_HAPTIC_ERM = 0,
@@ -66,6 +68,14 @@ struct max77693_haptic {
 	enum max77693_haptic_pulse_mode mode;
 
 	struct work_struct work;
+
+	/* Playback state, protected by the input device's event_lock */
+	struct hrtimer timer;
+	int effect_id;
+	u32 level;
+	u32 gain;
+	u64 length_ms;
+	bool start;
 };
 
 static int max77693_haptic_set_duty_cycle(struct max77693_haptic *haptic)
@@ -232,25 +242,37 @@ static void max77693_haptic_play_work(struct work_struct *work)
 {
 	struct max77693_haptic *haptic =
 			container_of(work, struct max77693_haptic, work);
+	unsigned int magnitude;
+	u64 length_ms;
+	bool start;
 
-	if (!haptic->magnitude)
+	scoped_guard(spinlock_irq, &haptic->input_dev->event_lock) {
+		magnitude = haptic->magnitude;
+		length_ms = haptic->length_ms;
+		start = haptic->start;
+		haptic->start = false;
+	}
+
+	if (!magnitude)
 		max77693_haptic_disable(haptic);
 	else if (haptic->enabled)
 		max77693_haptic_set_duty_cycle(haptic);
 	else
 		max77693_haptic_enable(haptic);
+
+	/* Count the length from here, when the motor is really being driven */
+	if (magnitude && start && length_ms)
+		hrtimer_start(&haptic->timer, ms_to_ktime(length_ms),
+			      HRTIMER_MODE_REL);
 }
 
-static int max77693_haptic_play_effect(struct input_dev *dev, void *data,
-				       struct ff_effect *effect)
+/* Called with the input device's event_lock held */
+static void max77693_haptic_update(struct max77693_haptic *haptic)
 {
-	struct max77693_haptic *haptic = input_get_drvdata(dev);
 	struct pwm_args pargs;
-	u64 range, range_mag_multi;
+	u64 range;
 
-	haptic->magnitude = effect->u.rumble.strong_magnitude;
-	if (!haptic->magnitude)
-		haptic->magnitude = effect->u.rumble.weak_magnitude;
+	haptic->magnitude = haptic->level * haptic->gain / 0xffff;
 
 	/*
 	 * The magnitude comes from force-feedback interface.
@@ -262,13 +284,72 @@ static int max77693_haptic_play_effect(struct input_dev *dev, void *data,
 	pwm_get_args(haptic->pwm_dev, &pargs);
 	range = div_u64(pargs.period * (2 * haptic->max_duty_percent - 100),
 			100);
-	range_mag_multi = range * haptic->magnitude;
-	haptic->pwm_duty = (unsigned int)(range_mag_multi >>
-						MAX_MAGNITUDE_SHIFT);
+	haptic->pwm_duty = (range * haptic->magnitude) >> MAX_MAGNITUDE_SHIFT;
 
-	schedule_work(&haptic->work);
+	queue_work(system_highpri_wq, &haptic->work);
+}
+
+static enum hrtimer_restart max77693_haptic_timer(struct hrtimer *timer)
+{
+	struct max77693_haptic *haptic =
+			container_of(timer, struct max77693_haptic, timer);
+
+	guard(spinlock_irqsave)(&haptic->input_dev->event_lock);
+
+	/* An effect that has not started yet gets its own timeout */
+	if (!haptic->start) {
+		haptic->level = 0;
+		max77693_haptic_update(haptic);
+	}
+
+	return HRTIMER_NORESTART;
+}
+
+/*
+ * Vibration clicks last only a few milliseconds, about one cycle of the motor,
+ * so they are timed here with an hrtimer. The jiffies based ff-memless helper
+ * would make their length vary by a large part. One effect plays at a time.
+ */
+static int max77693_haptic_playback(struct input_dev *dev, int effect_id,
+				    int value)
+{
+	struct max77693_haptic *haptic = input_get_drvdata(dev);
+	const struct ff_effect *effect = &dev->ff->effects[effect_id];
+
+	if (value > 0) {
+		haptic->effect_id = effect_id;
+		haptic->level = effect->u.rumble.strong_magnitude ?:
+				effect->u.rumble.weak_magnitude;
+		haptic->length_ms = (u64)effect->replay.length * value;
+		haptic->start = true;
+	} else if (haptic->level && haptic->effect_id == effect_id) {
+		haptic->level = 0;
+		haptic->start = false;
+	} else {
+		return 0;
+	}
+
+	hrtimer_try_to_cancel(&haptic->timer);
+	max77693_haptic_update(haptic);
 
 	return 0;
+}
+
+static int max77693_haptic_upload(struct input_dev *dev,
+				  struct ff_effect *effect,
+				  struct ff_effect *old)
+{
+	/* The input core keeps the effect, playback reads it from there */
+	return 0;
+}
+
+static void max77693_haptic_set_gain(struct input_dev *dev, u16 gain)
+{
+	struct max77693_haptic *haptic = input_get_drvdata(dev);
+
+	haptic->gain = gain;
+	if (haptic->level)
+		max77693_haptic_update(haptic);
 }
 
 static int max77693_haptic_open(struct input_dev *dev)
@@ -295,6 +376,7 @@ static void max77693_haptic_close(struct input_dev *dev)
 	struct max77693_haptic *haptic = input_get_drvdata(dev);
 	int error;
 
+	hrtimer_cancel(&haptic->timer);
 	cancel_work_sync(&haptic->work);
 	max77693_haptic_disable(haptic);
 
@@ -339,6 +421,9 @@ static int max77693_haptic_probe(struct platform_device *pdev)
 	}
 
 	INIT_WORK(&haptic->work, max77693_haptic_play_work);
+	hrtimer_setup(&haptic->timer, max77693_haptic_timer, CLOCK_MONOTONIC,
+		      HRTIMER_MODE_REL);
+	haptic->gain = 0xffff;
 
 	haptic->max_duty_percent = 100;
 	device_property_read_u32(&pdev->dev, "maxim,max-duty-cycle-percent",
@@ -374,13 +459,16 @@ static int max77693_haptic_probe(struct platform_device *pdev)
 	haptic->input_dev->close = max77693_haptic_close;
 	input_set_drvdata(haptic->input_dev, haptic);
 	input_set_capability(haptic->input_dev, EV_FF, FF_RUMBLE);
+	input_set_capability(haptic->input_dev, EV_FF, FF_GAIN);
 
-	error = input_ff_create_memless(haptic->input_dev, NULL,
-				max77693_haptic_play_effect);
+	error = input_ff_create(haptic->input_dev, MAX77693_HAPTIC_MAX_EFFECTS);
 	if (error) {
 		dev_err(&pdev->dev, "failed to create force-feedback\n");
 		return error;
 	}
+	haptic->input_dev->ff->upload = max77693_haptic_upload;
+	haptic->input_dev->ff->playback = max77693_haptic_playback;
+	haptic->input_dev->ff->set_gain = max77693_haptic_set_gain;
 
 	error = input_register_device(haptic->input_dev);
 	if (error) {
@@ -412,7 +500,7 @@ static int max77693_haptic_resume(struct device *dev)
 	struct max77693_haptic *haptic = platform_get_drvdata(pdev);
 
 	if (haptic->suspend_state) {
-		max77693_haptic_enable(haptic);
+		queue_work(system_highpri_wq, &haptic->work);
 		haptic->suspend_state = false;
 	}
 
