@@ -78,3 +78,4 @@ obj-$(CONFIG_MAX77705_USBC)	+= max77705-usbc.o
 obj-y	+= mcu_ipc/
 obj-$(CONFIG_SEC_SIPC_MODEM_IF)	+= modem_v1/
 obj-$(CONFIG_BCM477X_GNSS)	+= bcm477x.o
+obj-$(CONFIG_FINGERPRINT_EGIS_ET510) += egis_et510.o
