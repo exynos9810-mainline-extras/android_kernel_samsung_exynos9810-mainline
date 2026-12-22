@@ -975,6 +975,38 @@
 			interrupts = <GIC_SPI 109 IRQ_TYPE_LEVEL_HIGH>;
 		};
 
+		cmu_chub: clock-controller@13a00000 {
+			compatible = "samsung,exynos9810-cmu-chub";
+			reg = <0x13a00000 0x8000>;
+			#clock-cells = <1>;
+		};
+
+		/* USI wrapper of the CHUB USI00 block: spi@13ac0000 */
+		usi_chub0: usi@13a13000 {
+			compatible = "samsung,exynos-usi-v2";
+			reg = <0x13a13000 0x4>;
+			clocks = <&cmu_chub CLK_DIV_CLK_CHUB_BUS>;
+			usi_v2_mode = "spi";
+			status = "disabled";
+		};
+
+		spi_chub0: spi@13ac0000 {
+			compatible = "samsung,exynos9810-spi";
+			reg = <0x13ac0000 0x100>;
+			interrupts = <GIC_SPI 104 IRQ_TYPE_LEVEL_HIGH>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&cmu_chub CLK_DIV_CLK_CHUB_BUS>,
+				 <&cmu_chub CLK_GOUT_BLK_CHUB_UID_USI_CHUB00_IPCLKPORT_IPCLK>;
+			clock-names = "spi", "spi_busclk0";
+			/* both default to the 26 MHz RCO */
+			assigned-clocks = <&cmu_chub CLK_MUX_CLKCMU_CHUB_BUS_USER>,
+					  <&cmu_chub CLK_MUX_CLK_CHUB_USI00>;
+			assigned-clock-parents = <&cmu_top CLK_CLKCMU_CHUB_BUS>,
+						 <&cmu_chub CLK_MUX_CLK_CHUB_BUS>;
+			status = "disabled";
+		};
+
 		pinctrl_alive: pinctrl@14050000 {
 			compatible = "samsung,exynos9810-pinctrl";
 			reg = <0x14050000 0x1000>;
