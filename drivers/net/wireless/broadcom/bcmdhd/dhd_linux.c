@@ -14641,12 +14641,14 @@ dhd_set_suspend_bcn_li_dtim(dhd_pub_t *dhd, bool set_suspend)
 	}
 #if defined(BCMPCIE)
 	ret = dhd_iovar(dhd, 0, "lpas", (char *)&lpas, sizeof(lpas), NULL, 0, TRUE);
-	if (ret < 0) {
+	/* not every firmware has it */
+	if (ret < 0 && ret != BCME_UNSUPPORTED) {
 		DHD_ERROR(("%s set lpas failed %d\n", __FUNCTION__, ret));
 	}
 	ret = dhd_iovar(dhd, 0, "bcn_to_dly", (char *)&bcn_to_dly, sizeof(bcn_to_dly),
 		NULL, 0, TRUE);
-	if (ret < 0) {
+	/* not every firmware has it */
+	if (ret < 0 && ret != BCME_UNSUPPORTED) {
 		DHD_ERROR(("%s set bcn_to_dly failed %d\n", __FUNCTION__, ret));
 	}
 #endif /* OEM_ANDROID && BCMPCIE */
