@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/misc/egistec,et510.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Egis ET510 fingerprint sensor on a secure SPI bus
+
+maintainers:
+  - Sourajit Karmakar <sourajit.karmakar@gmail.com>
+
+description:
+  The sensor sits on an SPI bus that only the secure world can access, where a
+  trusted application drives it. This node describes what is left to the
+  non-secure world, which is power, reset, the bus clocks and the data ready
+  interrupt.
+
+properties:
+  compatible:
+    const: egistec,et510
+
+  interrupts:
+    maxItems: 1
+    description: data ready
+
+  reset-gpios:
+    maxItems: 1
+
+  vdd-supply: true
+
+  clocks:
+    items:
+      - description: register clock of the SPI controller
+      - description: source clock of the SPI bus
+
+  clock-names:
+    items:
+      - const: pclk
+      - const: spi
+
+  pinctrl-0: true
+  pinctrl-1: true
+
+  pinctrl-names:
+    items:
+      - const: default
+      - const: sleep
+
+  rotation:
+    enum: [0, 180]
+    default: 0
+
+required:
+  - compatible
+  - interrupts
+  - reset-gpios
+  - vdd-supply
+  - clocks
+  - clock-names
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+    #include <dt-bindings/interrupt-controller/irq.h>
+
+    fingerprint {
+        compatible = "egistec,et510";
+        interrupts-extended = <&gpa1 3 IRQ_TYPE_EDGE_RISING>;
+        reset-gpios = <&gpio_expander 6 GPIO_ACTIVE_LOW>;
+        vdd-supply = <&fp_vdd>;
+        clocks = <&cmu 17>, <&cmu 49>;
+        clock-names = "pclk", "spi";
+    };
