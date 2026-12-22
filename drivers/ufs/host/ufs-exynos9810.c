@@ -884,6 +884,13 @@ static int exynos9810_ufs_link_startup_notify(struct ufs_hba *hba,
 
 		ufs->mclk_rate = clk_get_rate(ufs->clk_unipro);
 
+		/*
+		 * To wake a sleeping device the core starts the link twice
+		 * without a reset in between. The table cannot set the peer ID
+		 * on the connection the first start left open.
+		 */
+		ufshcd_dme_set(hba, UIC_ARG_MIB(T_CONNECTIONSTATE), 0);
+
 		ret = cal_config_uic(ufs, init_cfg, NULL, ufs->avail_lanes);
 		if (ret)
 			dev_err(hba->dev, "CAL pre-link failed: %d\n", ret);
