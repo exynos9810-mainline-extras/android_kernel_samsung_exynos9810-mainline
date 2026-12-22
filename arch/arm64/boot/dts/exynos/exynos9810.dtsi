@@ -609,6 +609,31 @@
 			status = "disabled";
 		};
 
+		/* USI wrapper of the PERIC1 USI08 block: i2c@108e0000 (SW_CONF at 0x1081102c) */
+		usi_peric1_8: usi@1081102c {
+			compatible = "samsung,exynos-usi-v2";
+			reg = <0x1081102c 0x4>;
+			clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_USI08_USI_IPCLKPORT_PCLK>,
+				 <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_RSTNSYNC_CLK_PERIC1_USI08_USI_IPCLKPORT_CLK>;
+			usi_v2_mode = "i2c";
+			status = "disabled";
+		};
+
+		hsi2c_peric1_8: i2c@108e0000 {
+			compatible = "samsung,exynos7-hsi2c";
+			reg = <0x108e0000 0x1000>;
+			interrupts = <GIC_SPI 432 IRQ_TYPE_LEVEL_HIGH>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_USI08_USI_IPCLKPORT_IPCLK>,
+				 <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_USI08_USI_IPCLKPORT_PCLK>;
+			clock-names = "hsi2c", "hsi2c_pclk";
+			samsung,usi-i2c-v2;
+			samsung,scl-clk-stretching;
+			samsung,check-transdone-int;
+			status = "disabled";
+		};
+
 		/* ISP SysMMUs (the second interrupt of the vendor node is the secure one) */
 		sysmmu_isppre: iommu@16310000 {
 			compatible = "samsung,exynos-sysmmu";
@@ -965,6 +990,10 @@
 			compatible = "samsung,exynos9810-pmu",
 				     "samsung,exynos7-pmu", "syscon";
 			reg = <0x14060000 0x10000>;
+			/* CLKOUT1, the output the NFC controller is clocked by */
+			#clock-cells = <1>;
+			clocks = <&oscclk>;
+			clock-names = "clkout0";
 			samsung,core-cmu-syscon = <&core_cmu>;
 			samsung,core-sysreg-syscon = <&core_sysreg>;
 			samsung,cpucl0-cmu-syscon = <&cmu_cpucl0>;
