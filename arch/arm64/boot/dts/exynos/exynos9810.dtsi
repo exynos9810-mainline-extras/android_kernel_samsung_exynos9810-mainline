@@ -478,6 +478,14 @@
 		compatible = "samsung,exynos9810-secmem";
 	};
 
+	/* true random number generator of the SSS, behind the secure monitor */
+	rng {
+		compatible = "samsung,exynos9810-trng", "samsung,exynos850-trng";
+		clocks = <&cmu_fsys1 CLK_GOUT_BLK_FSYS1_UID_SSS_IPCLKPORT_I_ACLK>,
+			 <&cmu_fsys1 CLK_GOUT_BLK_FSYS1_UID_SSS_IPCLKPORT_I_PCLK>;
+		clock-names = "secss", "pclk";
+	};
+
 	soc: soc@0 {
 		/* populated flat by exynos9810-flat-soc.c, not as a simple-bus */
 		compatible = "samsung,exynos9810-soc";
