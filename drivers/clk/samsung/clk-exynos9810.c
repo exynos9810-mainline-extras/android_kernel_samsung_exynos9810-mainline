@@ -139,8 +139,103 @@ static const struct samsung_cmu_info apm_cmu_info __initconst = {
 	.nr_clk_ids	= CLKS_NR_APM,
 };
 
-/* ---- CMU_AUD (0x17c00000) ---------------------------------------- */
-#define CLKS_NR_AUD	(49 + 1)
+/* ---- CMU_AUD --------------------------------------------------------- */
+
+#define CLKS_NR_AUD	(CLK_DOUT_AUD_CPU_PCLKDBG + 1)
+
+#define PLL_LOCKTIME_PLL_AUD				0x0000
+#define PLL_CON0_MUX_CLKCMU_AUD_CPU_USER		0x0100
+#define PLL_CON0_PLL_AUD				0x0120
+#define PLL_CON3_PLL_AUD				0x018c
+#define CLK_CON_MUX_MUX_CLK_AUD_CPU			0x1000
+#define CLK_CON_MUX_MUX_CLK_AUD_UAIF0			0x1004
+#define CLK_CON_MUX_MUX_CLK_AUD_UAIF1			0x1008
+#define CLK_CON_MUX_MUX_CLK_AUD_UAIF2			0x100c
+#define CLK_CON_MUX_MUX_CLK_AUD_UAIF3			0x1010
+#define CLK_CON_MUX_MUX_HCHGEN_CLK_AUD_CPU		0x1014
+#define CLK_CON_DIV_DIV_CLK_AUD_AUDIF			0x1800
+#define CLK_CON_DIV_DIV_CLK_AUD_BUS			0x1804
+#define CLK_CON_DIV_DIV_CLK_AUD_BUSP			0x1808
+#define CLK_CON_DIV_DIV_CLK_AUD_CPU_ACLK		0x180c
+#define CLK_CON_DIV_DIV_CLK_AUD_CPU_ATCLK		0x1810
+#define CLK_CON_DIV_DIV_CLK_AUD_CPU_PCLKDBG		0x1814
+#define CLK_CON_DIV_DIV_CLK_AUD_DMIC			0x1818
+#define CLK_CON_DIV_DIV_CLK_AUD_DSIF			0x181c
+#define CLK_CON_DIV_DIV_CLK_AUD_PLL			0x1820
+#define CLK_CON_DIV_DIV_CLK_AUD_UAIF0			0x1824
+#define CLK_CON_DIV_DIV_CLK_AUD_UAIF1			0x1828
+#define CLK_CON_DIV_DIV_CLK_AUD_UAIF2			0x182c
+#define CLK_CON_DIV_DIV_CLK_AUD_UAIF3			0x1830
+#define CLK_CON_GAT_AUD_CODEC_MCLK			0x2004
+#define CLK_CON_GAT_AUD_DMIC				0x2008
+#define CLK_CON_GAT_AUD_DSIF				0x2018
+#define CLK_CON_GAT_AUD_UAIF0				0x201c
+#define CLK_CON_GAT_AUD_UAIF1				0x2020
+#define CLK_CON_GAT_AUD_UAIF2				0x2024
+#define CLK_CON_GAT_AUD_UAIF3				0x2028
+#define CLK_CON_GAT_AUD_SYSMMU_PCLK			0x203c
+#define CLK_CON_GAT_AUD_DSIF_RST			0x208c
+#define CLK_CON_GAT_AUD_UAIF0_RST			0x2090
+#define CLK_CON_GAT_AUD_UAIF1_RST			0x2094
+#define CLK_CON_GAT_AUD_UAIF2_RST			0x2098
+#define CLK_CON_GAT_AUD_UAIF3_RST			0x209c
+#define DMYQCH_CON_ABOX_CPU				0x3000
+#define DMYQCH_CON_DMIC					0x3008
+#define QCH_CON_ABOX_ACLK				0x3024
+#define QCH_CON_ABOX_BCLK0				0x3028
+#define QCH_CON_ABOX_BCLK1				0x302c
+#define QCH_CON_ABOX_BCLK2				0x3030
+#define QCH_CON_ABOX_BCLK3				0x3034
+#define QCH_CON_ABOX_BCLK_DSIF				0x3038
+#define QCH_CON_SYSMMU_AUD				0x3060
+
+static const unsigned long aud_clk_regs[] __initconst = {
+	PLL_LOCKTIME_PLL_AUD,
+	PLL_CON0_PLL_AUD,
+	PLL_CON3_PLL_AUD,
+	PLL_CON0_MUX_CLKCMU_AUD_CPU_USER,
+	CLK_CON_MUX_MUX_CLK_AUD_CPU,
+	CLK_CON_MUX_MUX_HCHGEN_CLK_AUD_CPU,
+	CLK_CON_DIV_DIV_CLK_AUD_CPU_ACLK,
+	CLK_CON_DIV_DIV_CLK_AUD_CPU_ATCLK,
+	CLK_CON_DIV_DIV_CLK_AUD_CPU_PCLKDBG,
+	CLK_CON_DIV_DIV_CLK_AUD_PLL,
+	CLK_CON_MUX_MUX_CLK_AUD_UAIF0,
+	CLK_CON_MUX_MUX_CLK_AUD_UAIF1,
+	CLK_CON_MUX_MUX_CLK_AUD_UAIF2,
+	CLK_CON_MUX_MUX_CLK_AUD_UAIF3,
+	CLK_CON_DIV_DIV_CLK_AUD_AUDIF,
+	CLK_CON_DIV_DIV_CLK_AUD_BUS,
+	CLK_CON_DIV_DIV_CLK_AUD_BUSP,
+	CLK_CON_DIV_DIV_CLK_AUD_DMIC,
+	CLK_CON_DIV_DIV_CLK_AUD_DSIF,
+	CLK_CON_DIV_DIV_CLK_AUD_UAIF0,
+	CLK_CON_DIV_DIV_CLK_AUD_UAIF1,
+	CLK_CON_DIV_DIV_CLK_AUD_UAIF2,
+	CLK_CON_DIV_DIV_CLK_AUD_UAIF3,
+	CLK_CON_GAT_AUD_CODEC_MCLK,
+	CLK_CON_GAT_AUD_DMIC,
+	CLK_CON_GAT_AUD_DSIF,
+	CLK_CON_GAT_AUD_UAIF0,
+	CLK_CON_GAT_AUD_UAIF1,
+	CLK_CON_GAT_AUD_UAIF2,
+	CLK_CON_GAT_AUD_UAIF3,
+	CLK_CON_GAT_AUD_SYSMMU_PCLK,
+	CLK_CON_GAT_AUD_DSIF_RST,
+	CLK_CON_GAT_AUD_UAIF0_RST,
+	CLK_CON_GAT_AUD_UAIF1_RST,
+	CLK_CON_GAT_AUD_UAIF2_RST,
+	CLK_CON_GAT_AUD_UAIF3_RST,
+	DMYQCH_CON_ABOX_CPU,
+	DMYQCH_CON_DMIC,
+	QCH_CON_ABOX_ACLK,
+	QCH_CON_ABOX_BCLK0,
+	QCH_CON_ABOX_BCLK1,
+	QCH_CON_ABOX_BCLK2,
+	QCH_CON_ABOX_BCLK3,
+	QCH_CON_ABOX_BCLK_DSIF,
+	QCH_CON_SYSMMU_AUD,
+};
 
 /* the two rates of the CAL: 24.576 MHz * 48 and 22.5792 MHz * 48; K is signed */
 static const struct samsung_pll_rate_table aud_pll_rates[] __initconst = {
@@ -150,115 +245,174 @@ static const struct samsung_pll_rate_table aud_pll_rates[] __initconst = {
 };
 
 static const struct samsung_pll_clock aud_pll_clks[] __initconst = {
-	PLL_1031X_CON3(CLK_PLL_AUD, "pll_aud", "oscclk",
-		       0x0000, 0x0120, 0x018c, aud_pll_rates),
-};
-
-PNAME(mux_pll_aud_p) = { "oscclk", "pll_aud" };
-PNAME(mux_clk_aud_uaif3_p) = { "div_clk_aud_uaif3", "clkio_aud_uaif3" };
-PNAME(mux_clk_aud_uaif2_p) = { "div_clk_aud_uaif2", "clkio_aud_uaif2" };
-PNAME(mux_clk_aud_uaif1_p) = { "div_clk_aud_uaif1", "clkio_aud_uaif1" };
-PNAME(mux_clk_aud_uaif0_p) = { "div_clk_aud_uaif0", "clkio_aud_uaif0" };
-PNAME(mux_clk_aud_cpu_p) = { "div_clk_aud_pll", "mux_clkcmu_aud_cpu_user" };
-PNAME(mux_hchgen_clk_aud_cpu_p) = { "mux_clk_aud_cpu", "oscclk" };
-PNAME(mux_clkcmu_aud_cpu_user_p) = { "oscclk", "clkcmu_aud_cpu" };
-
-static const struct samsung_mux_clock aud_mux_clks[] __initconst = {
-	MUX(CLK_MUX_CLK_AUD_UAIF3, "mux_clk_aud_uaif3", mux_clk_aud_uaif3_p, 0x1010, 0, 1),
-	MUX(CLK_MUX_CLK_AUD_UAIF2, "mux_clk_aud_uaif2", mux_clk_aud_uaif2_p, 0x100c, 0, 1),
-	MUX(CLK_MUX_CLK_AUD_UAIF1, "mux_clk_aud_uaif1", mux_clk_aud_uaif1_p, 0x1008, 0, 1),
-	MUX(CLK_MUX_CLK_AUD_UAIF0, "mux_clk_aud_uaif0", mux_clk_aud_uaif0_p, 0x1004, 0, 1),
-	MUX(CLK_MUX_CLK_AUD_CPU, "mux_clk_aud_cpu", mux_clk_aud_cpu_p, 0x1000, 0, 1),
-	MUX(CLK_MUX_HCHGEN_CLK_AUD_CPU, "mux_hchgen_clk_aud_cpu", mux_hchgen_clk_aud_cpu_p, 0x1014, 0, 5),
-	MUX(CLK_MUX_CLKCMU_AUD_CPU_USER, "mux_clkcmu_aud_cpu_user", mux_clkcmu_aud_cpu_user_p, 0x0100, 4, 1),
-	/* the output switch of PLL_AUD, bit 4 of its CON0 */
-	MUX(CLK_MUX_PLL_AUD, "mux_pll_aud", mux_pll_aud_p, 0x0120, 4, 1),
-};
-
-static const struct samsung_div_clock aud_div_clks[] __initconst = {
-	DIV(CLK_DIV_CLK_AUD_PLL, "div_clk_aud_pll", "mux_pll_aud", 0x1820, 0, 4),
-	DIV(CLK_DIV_CLK_AUD_AUDIF, "div_clk_aud_audif", "mux_pll_aud", 0x1800, 0, 9),
-	DIV(CLK_DIV_CLK_AUD_CPU_ATCLK, "div_clk_aud_cpu_atclk", "mux_hchgen_clk_aud_cpu", 0x1810, 0, 3),
-	DIV(CLK_DIV_CLK_AUD_CPU_PCLKDBG, "div_clk_aud_cpu_pclkdbg", "mux_hchgen_clk_aud_cpu", 0x1814, 0, 3),
-	DIV(CLK_DIV_CLK_AUD_DSIF, "div_clk_aud_dsif", "div_clk_aud_audif", 0x181c, 0, 5),
-	DIV(CLK_DIV_CLK_AUD_UAIF0, "div_clk_aud_uaif0", "div_clk_aud_audif", 0x1824, 0, 9),
-	DIV(CLK_DIV_CLK_AUD_UAIF1, "div_clk_aud_uaif1", "div_clk_aud_audif", 0x1828, 0, 9),
-	DIV(CLK_DIV_CLK_AUD_UAIF2, "div_clk_aud_uaif2", "div_clk_aud_audif", 0x182c, 0, 9),
-	DIV(CLK_DIV_CLK_AUD_UAIF3, "div_clk_aud_uaif3", "div_clk_aud_audif", 0x1830, 0, 9),
-	DIV(CLK_DIV_CLK_AUD_CPU_ACLK, "div_clk_aud_cpu_aclk", "mux_hchgen_clk_aud_cpu", 0x180c, 0, 3),
-	DIV(CLK_DIV_CLK_AUD_BUS, "div_clk_aud_bus", "mux_pll_aud", 0x1804, 0, 3),
-	DIV(CLK_DIV_CLK_AUD_BUSP, "div_clk_aud_busp", "div_clk_aud_bus", 0x1808, 0, 2),
-	DIV(CLK_DIV_CLK_AUD_DMIC, "div_clk_aud_dmic", "div_clk_aud_dsif", 0x1818, 0, 2),
+	PLL_1031X_CON3(CLK_FOUT_AUD_PLL, "fout_aud_pll", "oscclk",
+		       PLL_LOCKTIME_PLL_AUD, PLL_CON0_PLL_AUD,
+		       PLL_CON3_PLL_AUD, aud_pll_rates),
 };
 
 static const struct samsung_fixed_rate_clock aud_fixed_clks[] __initconst = {
-	FRATE(CLK_CLKIO_AUD_UAIF3, "clkio_aud_uaif3", NULL, 0, 100000000),
-	FRATE(CLK_CLKIO_AUD_UAIF2, "clkio_aud_uaif2", NULL, 0, 10000000),
-	FRATE(CLK_CLKIO_AUD_UAIF1, "clkio_aud_uaif1", NULL, 0, 10000000),
-	FRATE(CLK_CLKIO_AUD_UAIF0, "clkio_aud_uaif0", NULL, 0, 10000000),
+	FRATE(0, "ioclk_aud_uaif0", NULL, 0, 10 * MHZ),
+	FRATE(0, "ioclk_aud_uaif1", NULL, 0, 10 * MHZ),
+	FRATE(0, "ioclk_aud_uaif2", NULL, 0, 10 * MHZ),
+	FRATE(0, "ioclk_aud_uaif3", NULL, 0, 100 * MHZ),
+};
+
+/* bit 4 of CON0 selects between the oscillator and the output of PLL_AUD */
+PNAME(mout_aud_pll_p) = { "oscclk", "fout_aud_pll" };
+PNAME(mout_aud_cpu_user_p) = { "oscclk", "clkcmu_aud_cpu" };
+PNAME(mout_aud_cpu_p) = { "dout_aud_cpu_pll", "mout_aud_cpu_user" };
+PNAME(mout_aud_cpu_hch_p) = { "mout_aud_cpu", "oscclk" };
+
+PNAME(mout_aud_uaif0_p) = {
+	"dout_aud_uaif0", "ioclk_aud_uaif0"
+};
+
+PNAME(mout_aud_uaif1_p) = {
+	"dout_aud_uaif1", "ioclk_aud_uaif1"
+};
+
+PNAME(mout_aud_uaif2_p) = {
+	"dout_aud_uaif2", "ioclk_aud_uaif2"
+};
+
+PNAME(mout_aud_uaif3_p) = {
+	"dout_aud_uaif3", "ioclk_aud_uaif3"
+};
+
+static const struct samsung_mux_clock aud_mux_clks[] __initconst = {
+	MUX(CLK_MOUT_AUD_PLL, "mout_aud_pll", mout_aud_pll_p,
+	    PLL_CON0_PLL_AUD, 4, 1),
+	MUX(CLK_MOUT_AUD_CPU_USER, "mout_aud_cpu_user", mout_aud_cpu_user_p,
+	    PLL_CON0_MUX_CLKCMU_AUD_CPU_USER, 4, 1),
+	MUX(CLK_MOUT_AUD_CPU, "mout_aud_cpu", mout_aud_cpu_p,
+	    CLK_CON_MUX_MUX_CLK_AUD_CPU, 0, 1),
+	MUX(CLK_MOUT_AUD_CPU_HCH, "mout_aud_cpu_hch", mout_aud_cpu_hch_p,
+	    CLK_CON_MUX_MUX_HCHGEN_CLK_AUD_CPU, 0, 5),
+	MUX(CLK_MOUT_AUD_UAIF0, "mout_aud_uaif0", mout_aud_uaif0_p,
+	    CLK_CON_MUX_MUX_CLK_AUD_UAIF0, 0, 1),
+	MUX(CLK_MOUT_AUD_UAIF1, "mout_aud_uaif1", mout_aud_uaif1_p,
+	    CLK_CON_MUX_MUX_CLK_AUD_UAIF1, 0, 1),
+	MUX(CLK_MOUT_AUD_UAIF2, "mout_aud_uaif2", mout_aud_uaif2_p,
+	    CLK_CON_MUX_MUX_CLK_AUD_UAIF2, 0, 1),
+	MUX(CLK_MOUT_AUD_UAIF3, "mout_aud_uaif3", mout_aud_uaif3_p,
+	    CLK_CON_MUX_MUX_CLK_AUD_UAIF3, 0, 1),
+};
+
+static const struct samsung_div_clock aud_div_clks[] __initconst = {
+	/* the clocks of the Cortex-A7 which runs the ABOX firmware */
+	DIV(CLK_DOUT_AUD_CPU_PLL, "dout_aud_cpu_pll", "mout_aud_pll",
+	    CLK_CON_DIV_DIV_CLK_AUD_PLL, 0, 4),
+	DIV(CLK_DOUT_AUD_CPU_ACLK, "dout_aud_cpu_aclk", "mout_aud_cpu_hch",
+	    CLK_CON_DIV_DIV_CLK_AUD_CPU_ACLK, 0, 3),
+	DIV(CLK_DOUT_AUD_CPU_ATCLK, "dout_aud_cpu_atclk", "mout_aud_cpu_hch",
+	    CLK_CON_DIV_DIV_CLK_AUD_CPU_ATCLK, 0, 3),
+	DIV(CLK_DOUT_AUD_CPU_PCLKDBG, "dout_aud_cpu_pclkdbg",
+	    "mout_aud_cpu_hch", CLK_CON_DIV_DIV_CLK_AUD_CPU_PCLKDBG, 0, 3),
+	DIV_F(CLK_DOUT_AUD_AUDIF, "dout_aud_audif", "mout_aud_pll",
+	      CLK_CON_DIV_DIV_CLK_AUD_AUDIF, 0, 9, 0,
+	      CLK_DIVIDER_ROUND_CLOSEST),
+	DIV(CLK_DOUT_AUD_BUS, "dout_aud_bus", "mout_aud_pll",
+	    CLK_CON_DIV_DIV_CLK_AUD_BUS, 0, 3),
+	DIV(CLK_DOUT_AUD_BUSP, "dout_aud_busp", "dout_aud_bus",
+	    CLK_CON_DIV_DIV_CLK_AUD_BUSP, 0, 2),
+	DIV_F(CLK_DOUT_AUD_DMIC, "dout_aud_dmic", "dout_aud_dsif",
+	      CLK_CON_DIV_DIV_CLK_AUD_DMIC, 0, 2, 0,
+	      CLK_DIVIDER_ROUND_CLOSEST),
+	DIV_F(CLK_DOUT_AUD_DSIF, "dout_aud_dsif", "dout_aud_audif",
+	      CLK_CON_DIV_DIV_CLK_AUD_DSIF, 0, 5, 0,
+	      CLK_DIVIDER_ROUND_CLOSEST),
+	DIV_F(CLK_DOUT_AUD_UAIF0, "dout_aud_uaif0", "dout_aud_audif",
+	      CLK_CON_DIV_DIV_CLK_AUD_UAIF0, 0, 9, 0,
+	      CLK_DIVIDER_ROUND_CLOSEST),
+	DIV_F(CLK_DOUT_AUD_UAIF1, "dout_aud_uaif1", "dout_aud_audif",
+	      CLK_CON_DIV_DIV_CLK_AUD_UAIF1, 0, 9, 0,
+	      CLK_DIVIDER_ROUND_CLOSEST),
+	DIV_F(CLK_DOUT_AUD_UAIF2, "dout_aud_uaif2", "dout_aud_audif",
+	      CLK_CON_DIV_DIV_CLK_AUD_UAIF2, 0, 9, 0,
+	      CLK_DIVIDER_ROUND_CLOSEST),
+	DIV_F(CLK_DOUT_AUD_UAIF3, "dout_aud_uaif3", "dout_aud_audif",
+	      CLK_CON_DIV_DIV_CLK_AUD_UAIF3, 0, 9, 0,
+	      CLK_DIVIDER_ROUND_CLOSEST),
 };
 
 static const struct samsung_gate_clock aud_gate_clks[] __initconst = {
-	GATE(CLK_GOUT_BLK_AUD_UID_ABOX_IPCLKPORT_BCLK_UAIF0, "gout_blk_aud_uid_abox_ipclkport_bclk_uaif0", "mux_clk_aud_uaif0",
-	     0x201c, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_ABOX_IPCLKPORT_BCLK_UAIF1, "gout_blk_aud_uid_abox_ipclkport_bclk_uaif1", "mux_clk_aud_uaif1",
-	     0x2020, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_ABOX_IPCLKPORT_BCLK_UAIF3, "gout_blk_aud_uid_abox_ipclkport_bclk_uaif3", "mux_clk_aud_uaif3",
-	     0x2028, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_ABOX_IPCLKPORT_BCLK_DSIF, "gout_blk_aud_uid_abox_ipclkport_bclk_dsif", "div_clk_aud_dsif",
-	     0x2018, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_LHS_ATB_AUD_IPCLKPORT_I_CLK, "gout_blk_aud_uid_lhs_atb_aud_ipclkport_i_clk", "div_clk_aud_cpu_atclk",
-	     0x2058, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_RSTNSYNC_CLK_AUD_CPU_ATCLK_IPCLKPORT_CLK, "gout_blk_aud_uid_rstnsync_clk_aud_cpu_atclk_ipclkport_clk", "div_clk_aud_cpu_atclk",
-	     0x2080, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_RSTNSYNC_CLK_AUD_CPU_PCLKDBG_IPCLKPORT_CLK, "gout_blk_aud_uid_rstnsync_clk_aud_cpu_pclkdbg_ipclkport_clk", "div_clk_aud_cpu_pclkdbg",
-	     0x2088, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_RSTNSYNC_CLK_AUD_DSIF_IPCLKPORT_CLK, "gout_blk_aud_uid_rstnsync_clk_aud_dsif_ipclkport_clk", "div_clk_aud_dsif",
-	     0x208c, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_RSTNSYNC_CLK_AUD_UAIF0_IPCLKPORT_CLK, "gout_blk_aud_uid_rstnsync_clk_aud_uaif0_ipclkport_clk", "mux_clk_aud_uaif0",
-	     0x2090, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_RSTNSYNC_CLK_AUD_UAIF1_IPCLKPORT_CLK, "gout_blk_aud_uid_rstnsync_clk_aud_uaif1_ipclkport_clk", "mux_clk_aud_uaif1",
-	     0x2094, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_RSTNSYNC_CLK_AUD_UAIF2_IPCLKPORT_CLK, "gout_blk_aud_uid_rstnsync_clk_aud_uaif2_ipclkport_clk", "mux_clk_aud_uaif2",
-	     0x2098, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_RSTNSYNC_CLK_AUD_UAIF3_IPCLKPORT_CLK, "gout_blk_aud_uid_rstnsync_clk_aud_uaif3_ipclkport_clk", "mux_clk_aud_uaif3",
-	     0x209c, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_ABOX_IPCLKPORT_BCLK_UAIF2, "gout_blk_aud_uid_abox_ipclkport_bclk_uaif2", "mux_clk_aud_uaif2",
-	     0x2024, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_LHM_AXI_P_AUD_IPCLKPORT_I_CLK, "gout_blk_aud_uid_lhm_axi_p_aud_ipclkport_i_clk", "div_clk_aud_busp",
-	     0x2054, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_PERI_AXI_ASB_IPCLKPORT_ACLKS, "gout_blk_aud_uid_peri_axi_asb_ipclkport_aclks", "div_clk_aud_busp",
-	     0x2064, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_RSTNSYNC_CLK_AUD_BUSP_IPCLKPORT_CLK, "gout_blk_aud_uid_rstnsync_clk_aud_busp_ipclkport_clk", "div_clk_aud_busp",
-	     0x2074, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_CLK_BLK_AUD_UID_DMIC_IPCLKPORT_CLK, "clk_blk_aud_uid_dmic_ipclkport_clk", "div_clk_aud_dmic",
-	     0x2008, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_ABOX_IPCLKPORT_CCLK_ATB, "gout_blk_aud_uid_abox_ipclkport_cclk_atb", "div_clk_aud_cpu_atclk",
-	     0x2030, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_ABOX_DAP_IPCLKPORT_DAPCLK, "gout_blk_aud_uid_abox_dap_ipclkport_dapclk", "div_clk_aud_cpu_pclkdbg",
-	     0x2010, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_CLK_BLK_AUD_UID_DFTMUX_AUD_IPCLKPORT_AUD_CODEC_MCLK, "clk_blk_aud_uid_dftmux_aud_ipclkport_aud_codec_mclk", "div_clk_aud_audif",
-	     0x2004, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_XIU_P_AUD_IPCLKPORT_ACLK, "gout_blk_aud_uid_xiu_p_aud_ipclkport_aclk", "div_clk_aud_busp",
-	     0x20b4, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_AD_APB_SYSMMU_AUD_IPCLKPORT_PCLKS, "gout_blk_aud_uid_ad_apb_sysmmu_aud_ipclkport_pclks", "div_clk_aud_busp",
-	     0x203c, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_AUD_UID_AXI2APB_AUD_IPCLKPORT_ACLK, "gout_blk_aud_uid_axi2apb_aud_ipclkport_aclk", "div_clk_aud_busp",
-	     0x2040, 21, CLK_IGNORE_UNUSED, 0),
+	/*
+	 * The downstream HWACG clocks leave the BCLK Q-channel in automatic
+	 * mode.  Their CCF enable callbacks are intentionally no-ops: the ABOX
+	 * interface asserts the hardware request when its SPK/MIC path starts.
+	 * Keep that mode enabled independently of the software-controlled
+	 * serial and reset gates below.
+	 */
+	GATE(0, "gout_aud_uaif0_qch", NULL, QCH_CON_ABOX_BCLK0, 0,
+	     CLK_IS_CRITICAL, 0),
+	GATE(0, "gout_aud_uaif1_qch", NULL, QCH_CON_ABOX_BCLK1, 0,
+	     CLK_IS_CRITICAL, 0),
+	GATE(0, "gout_aud_uaif2_qch", NULL, QCH_CON_ABOX_BCLK2, 0,
+	     CLK_IS_CRITICAL, 0),
+	GATE(0, "gout_aud_uaif3_qch", NULL, QCH_CON_ABOX_BCLK3, 0,
+	     CLK_IS_CRITICAL, 0),
+	GATE(0, "gout_aud_dsif_qch", NULL, QCH_CON_ABOX_BCLK_DSIF, 0,
+	     CLK_IS_CRITICAL, 0),
+	/*
+	 * Keep the serial and reset clocks passing while a stream owns them.
+	 *
+	 * These CMU gates boot in automatic mode (MANUAL, bit 20, is clear).
+	 * In that mode CG_VAL at bit 21 is ignored.  Downstream CAL instead
+	 * clears ENABLE_AUTOMATIC_CLKGATING at bit 28 to force a clock through,
+	 * and sets it again when the clock can return to hardware control.
+	 */
+	GATE(CLK_GOUT_AUD_UAIF0, "gout_aud_uaif0", "mout_aud_uaif0",
+	     CLK_CON_GAT_AUD_UAIF0, 28, 0, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_AUD_UAIF1, "gout_aud_uaif1", "mout_aud_uaif1",
+	     CLK_CON_GAT_AUD_UAIF1, 28, 0, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_AUD_UAIF2, "gout_aud_uaif2", "mout_aud_uaif2",
+	     CLK_CON_GAT_AUD_UAIF2, 28, 0, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_AUD_UAIF3, "gout_aud_uaif3", "mout_aud_uaif3",
+	     CLK_CON_GAT_AUD_UAIF3, 28, 0, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_AUD_DSIF, "gout_aud_dsif", "dout_aud_dsif",
+	     CLK_CON_GAT_AUD_DSIF, 28, 0, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_AUD_UAIF0_RST, "gout_aud_uaif0_rst", "mout_aud_uaif0",
+	     CLK_CON_GAT_AUD_UAIF0_RST, 28, 0, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_AUD_UAIF1_RST, "gout_aud_uaif1_rst", "mout_aud_uaif1",
+	     CLK_CON_GAT_AUD_UAIF1_RST, 28, 0, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_AUD_UAIF2_RST, "gout_aud_uaif2_rst", "mout_aud_uaif2",
+	     CLK_CON_GAT_AUD_UAIF2_RST, 28, 0, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_AUD_UAIF3_RST, "gout_aud_uaif3_rst", "mout_aud_uaif3",
+	     CLK_CON_GAT_AUD_UAIF3_RST, 28, 0, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_AUD_DSIF_RST, "gout_aud_dsif_rst", "dout_aud_dsif",
+	     CLK_CON_GAT_AUD_DSIF_RST, 28, 0, CLK_GATE_SET_TO_DISABLE),
+	GATE(CLK_GOUT_AUD_ABOX_ACLK, "gout_aud_abox_aclk",
+	     "dout_aud_bus", QCH_CON_ABOX_ACLK, 1,
+	     CLK_IS_CRITICAL, 0),
+	GATE(CLK_GOUT_AUD_SYSMMU_ACLK, "gout_aud_sysmmu_aclk",
+	     "dout_aud_bus", QCH_CON_SYSMMU_AUD, 1,
+	     CLK_IS_CRITICAL, 0),
+	GATE(CLK_GOUT_AUD_SYSMMU_PCLK, "gout_aud_sysmmu_pclk",
+	     "dout_aud_busp", CLK_CON_GAT_AUD_SYSMMU_PCLK, 21,
+	     CLK_IS_CRITICAL, 0),
+	GATE(CLK_GOUT_AUD_CODEC_MCLK, "gout_aud_codec_mclk",
+	     "dout_aud_audif", CLK_CON_GAT_AUD_CODEC_MCLK, 21, 0, 0),
+	GATE(CLK_GOUT_AUD_DMIC, "gout_aud_dmic", "dout_aud_dmic",
+	     DMYQCH_CON_DMIC, 1, 0, 0),
+	GATE(CLK_GOUT_AUD_CPU, "gout_aud_cpu", "dout_aud_bus",
+	     DMYQCH_CON_ABOX_CPU, 1, CLK_IS_CRITICAL, 0),
 };
 
 static const struct samsung_cmu_info aud_cmu_info __initconst = {
-	.pll_clks	= aud_pll_clks,
-	.nr_pll_clks	= ARRAY_SIZE(aud_pll_clks),
-	.mux_clks	= aud_mux_clks,
-	.nr_mux_clks	= ARRAY_SIZE(aud_mux_clks),
-	.div_clks	= aud_div_clks,
-	.nr_div_clks	= ARRAY_SIZE(aud_div_clks),
-	.gate_clks	= aud_gate_clks,
-	.nr_gate_clks	= ARRAY_SIZE(aud_gate_clks),
-	.fixed_clks	= aud_fixed_clks,
-	.nr_fixed_clks	= ARRAY_SIZE(aud_fixed_clks),
-	.nr_clk_ids	= CLKS_NR_AUD,
+	.pll_clks		= aud_pll_clks,
+	.nr_pll_clks		= ARRAY_SIZE(aud_pll_clks),
+	.fixed_clks		= aud_fixed_clks,
+	.nr_fixed_clks		= ARRAY_SIZE(aud_fixed_clks),
+	.mux_clks		= aud_mux_clks,
+	.nr_mux_clks		= ARRAY_SIZE(aud_mux_clks),
+	.div_clks		= aud_div_clks,
+	.nr_div_clks		= ARRAY_SIZE(aud_div_clks),
+	.gate_clks		= aud_gate_clks,
+	.nr_gate_clks		= ARRAY_SIZE(aud_gate_clks),
+	.nr_clk_ids		= CLKS_NR_AUD,
+	.clk_regs		= aud_clk_regs,
+	.nr_clk_regs		= ARRAY_SIZE(aud_clk_regs),
+	.clk_name		= "oscclk",
 };
 
 /* ---- CMU_BUS1 (0x1a400000) ---------------------------------------- */

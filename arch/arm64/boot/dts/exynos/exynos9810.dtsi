@@ -617,6 +617,31 @@
 			status = "disabled";
 		};
 
+		/* USI wrapper of the PERIC1 USI07 block: i2c@108c0000 (SW_CONF at 0x10811024) */
+		usi_peric1_7: usi@10811024 {
+			compatible = "samsung,exynos-usi-v2";
+			reg = <0x10811024 0x4>;
+			clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_USI07_USI_IPCLKPORT_PCLK>,
+				 <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_RSTNSYNC_CLK_PERIC1_USI07_USI_IPCLKPORT_CLK>;
+			usi_v2_mode = "i2c";
+			status = "disabled";
+		};
+
+		hsi2c_peric1_7: i2c@108c0000 {
+			compatible = "samsung,exynos7-hsi2c";
+			reg = <0x108c0000 0x1000>;
+			interrupts = <GIC_SPI 430 IRQ_TYPE_LEVEL_HIGH>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_USI07_USI_IPCLKPORT_IPCLK>,
+				 <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_USI07_USI_IPCLKPORT_PCLK>;
+			clock-names = "hsi2c", "hsi2c_pclk";
+			samsung,usi-i2c-v2;
+			samsung,scl-clk-stretching;
+			samsung,check-transdone-int;
+			status = "disabled";
+		};
+
 		/* USI wrapper of the PERIC1 USI08 block: i2c@108e0000 (SW_CONF at 0x1081102c) */
 		usi_peric1_8: usi@1081102c {
 			compatible = "samsung,exynos-usi-v2";
@@ -1205,52 +1230,6 @@
 					     "samsung,exynos850-wakeup-eint",
 					     "samsung,exynos7-wakeup-eint";
 			};
-		};
-
-		cmu_aud: clock-controller@17c00000 {
-			compatible = "samsung,exynos9810-cmu-aud";
-			reg = <0x17c00000 0x8000>;
-			#clock-cells = <1>;
-			power-domains = <&pd_aud>;
-		};
-
-		sysmmu_aud: iommu@17e00000 {
-			compatible = "samsung,exynos-sysmmu";
-			reg = <0x17e00000 0x9000>;
-			interrupts = <GIC_SPI 79 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&cmu_aud CLK_GOUT_BLK_AUD_UID_AD_APB_SYSMMU_AUD_IPCLKPORT_PCLKS>;
-			clock-names = "sysmmu";
-			power-domains = <&pd_aud>;
-			#iommu-cells = <0>;
-		};
-
-		/*
-		 * ABOX: a Cortex-A7 running the Calliope firmware, the audio DMA and
-		 * the I2S ports. The GIC in it carries the messages between that CPU
-		 * and the application processors.
-		 */
-		abox: audio-controller@17c50000 {
-			compatible = "samsung,exynos9810-abox";
-			reg = <0x17c50000 0x10000>, <0x17c10000 0x1000>,
-			      <0x17d00000 0x31000>, <0x17cf1000 0x1000>,
-			      <0x17cf2000 0x2000>;
-			reg-names = "sfr", "sysreg", "sram", "gicd", "gicc";
-			interrupts = <GIC_SPI 76 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&cmu_aud CLK_PLL_AUD>,
-				 <&cmu_aud CLK_MUX_PLL_AUD>,
-				 <&cmu_aud CLK_DIV_CLK_AUD_PLL>,
-				 <&cmu_aud CLK_DIV_CLK_AUD_AUDIF>,
-				 <&cmu_aud CLK_DIV_CLK_AUD_UAIF0>,
-				 <&cmu_aud CLK_DIV_CLK_AUD_UAIF1>,
-				 <&cmu_aud CLK_GOUT_BLK_AUD_UID_ABOX_IPCLKPORT_BCLK_UAIF0>,
-				 <&cmu_aud CLK_GOUT_BLK_AUD_UID_ABOX_IPCLKPORT_BCLK_UAIF1>;
-			clock-names = "pll", "pll-mux", "cpu", "audif",
-				      "bclk0", "bclk1", "bclk0-gate", "bclk1-gate";
-			iommus = <&sysmmu_aud>;
-			power-domains = <&pd_aud>;
-			samsung,pmu-syscon = <&pmu_system_controller>;
-			#sound-dai-cells = <1>;
-			status = "disabled";
 		};
 
 		pinctrl_aud: pinctrl@17c60000 {
