@@ -188,6 +188,14 @@ struct max77705_charger_data {
 	struct workqueue_struct *wqueue;
 	struct work_struct	chgin_work;
 	struct power_supply	*psy_chg;
+
+	/* monitor-only: keeps the charger alive */
+	struct alarm		keepalive_alarm;
+	struct work_struct	keepalive_work;
+	/* serializes the keepalive against charge_behaviour writes */
+	struct mutex		keepalive_lock;
+	bool			inhibit_charge;
+	bool			temp_blocked;
 };
 
 #endif /* __MAX77705_CHARGER_H */

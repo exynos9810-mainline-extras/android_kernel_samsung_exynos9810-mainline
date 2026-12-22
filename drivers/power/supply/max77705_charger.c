@@ -7,6 +7,7 @@
  * Battery charger driver for MAXIM 77705 charger/power-supply.
  */
 
+#include <linux/alarmtimer.h>
 #include <linux/devm-helpers.h>
 #include <linux/i2c.h>
 #include <linux/interrupt.h>
@@ -43,7 +44,19 @@ static enum power_supply_property max77705_charger_props[] = {
 static enum power_supply_property max77705_monitor_props[] = {
 	POWER_SUPPLY_PROP_ONLINE,
 	POWER_SUPPLY_PROP_STATUS,
+	POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
 };
+
+/* The charger watchdog, enabled by the boot loader, stops charging when not fed */
+#define MAX77705_KEEPALIVE_PERIOD_S	30
+#define MAX77705_WDTCLR_MASK		GENMASK(1, 0)
+#define MAX77705_WDTCLR_KICK		1
+
+/* Battery temperatures in tenths of a degree, no looser than the vendor's */
+#define MAX77705_TEMP_STOP_HOT		450
+#define MAX77705_TEMP_RESUME_HOT	410
+#define MAX77705_TEMP_STOP_COLD		0
+#define MAX77705_TEMP_RESUME_COLD	50
 
 static irqreturn_t max77705_aicl_irq(int irq, void *irq_drv_data)
 {
@@ -402,6 +415,102 @@ static int max77705_get_float_voltage(struct max77705_charger_data *chg,
 	return 0;
 }
 
+static int max77705_get_battery_temp(int *temp)
+{
+	union power_supply_propval val;
+	struct power_supply *battery;
+	int ret;
+
+	battery = power_supply_get_by_name("battery");
+	if (!battery)
+		return -ENODEV;
+
+	ret = power_supply_get_property(battery, POWER_SUPPLY_PROP_TEMP, &val);
+	power_supply_put(battery);
+	if (!ret)
+		*temp = val.intval;
+
+	return ret;
+}
+
+/*
+ * Do for the firmware's charger setup what the vendor kernel does while a
+ * supply is attached: enable charging while the battery temperature allows
+ * it and feed the watchdog. Without a temperature the watchdog is left
+ * alone, which makes the charger stop by itself.
+ */
+static void max77705_keepalive(struct max77705_charger_data *chg)
+{
+	bool enable;
+	int online, temp, ret;
+
+	guard(mutex)(&chg->keepalive_lock);
+
+	ret = max77705_get_online(chg->regmap, &online);
+	if (!ret && !online)
+		return;
+
+	if (!ret)
+		ret = max77705_get_battery_temp(&temp);
+	if (ret)
+		goto rearm;
+
+	if (temp >= MAX77705_TEMP_STOP_HOT || temp <= MAX77705_TEMP_STOP_COLD)
+		chg->temp_blocked = true;
+	else if (temp <= MAX77705_TEMP_RESUME_HOT && temp >= MAX77705_TEMP_RESUME_COLD)
+		chg->temp_blocked = false;
+
+	enable = !chg->inhibit_charge && !chg->temp_blocked;
+	ret = regmap_update_bits(chg->regmap, MAX77705_CHG_REG_CNFG_00,
+				 MAX77705_CHG_MASK, enable ? MAX77705_CHG_MASK : 0);
+	if (!ret && enable)
+		ret = regmap_field_write(chg->rfield[MAX77705_CHG_EN], 1);
+	if (!ret)
+		ret = regmap_update_bits(chg->regmap, MAX77705_CHG_REG_CNFG_06,
+					 MAX77705_WDTCLR_MASK, MAX77705_WDTCLR_KICK);
+	if (ret)
+		dev_err_ratelimited(chg->dev, "cannot keep the charger alive: %d\n", ret);
+
+rearm:
+	alarm_start_timer(&chg->keepalive_alarm,
+			  ktime_set(MAX77705_KEEPALIVE_PERIOD_S, 0), true);
+}
+
+static void max77705_keepalive_work(struct work_struct *work)
+{
+	struct max77705_charger_data *chg =
+		container_of(work, struct max77705_charger_data, keepalive_work);
+
+	max77705_keepalive(chg);
+	power_supply_changed(chg->psy_chg);
+	pm_relax(chg->dev);
+}
+
+static void max77705_queue_keepalive(struct max77705_charger_data *chg)
+{
+	/* stay up until the bus transfers are done */
+	pm_stay_awake(chg->dev);
+	queue_work(system_freezable_wq, &chg->keepalive_work);
+}
+
+static void max77705_keepalive_alarm(struct alarm *alarm, ktime_t now)
+{
+	struct max77705_charger_data *chg =
+		container_of(alarm, struct max77705_charger_data, keepalive_alarm);
+
+	max77705_queue_keepalive(chg);
+}
+
+static void max77705_keepalive_stop(void *data)
+{
+	struct max77705_charger_data *chg = data;
+
+	/* the work arms the alarm and the alarm queues the work */
+	alarm_cancel(&chg->keepalive_alarm);
+	cancel_work_sync(&chg->keepalive_work);
+	alarm_cancel(&chg->keepalive_alarm);
+}
+
 static int max77705_chg_get_property(struct power_supply *psy,
 					enum power_supply_property psp,
 					union power_supply_propval *val)
@@ -434,6 +543,11 @@ static int max77705_chg_get_property(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_MANUFACTURER:
 		val->strval = max77705_charger_manufacturer;
+		break;
+	case POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR:
+		val->intval = chg->inhibit_charge ?
+			      POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE :
+			      POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO;
 		break;
 	default:
 		return -EINVAL;
@@ -482,6 +596,29 @@ static int max77705_property_is_writeable(struct power_supply *psy,
 	}
 }
 
+static int max77705_monitor_set_property(struct power_supply *psy,
+					 enum power_supply_property psp,
+					 const union power_supply_propval *val)
+{
+	struct max77705_charger_data *chg = power_supply_get_drvdata(psy);
+
+	if (psp != POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR)
+		return -EINVAL;
+
+	scoped_guard(mutex, &chg->keepalive_lock)
+		chg->inhibit_charge = val->intval ==
+				      POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE;
+	max77705_queue_keepalive(chg);
+
+	return 0;
+}
+
+static int max77705_monitor_property_is_writeable(struct power_supply *psy,
+						  enum power_supply_property psp)
+{
+	return psp == POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR;
+}
+
 static const struct power_supply_desc max77705_charger_psy_desc = {
 	.name = "max77705-charger",
 	.type = POWER_SUPPLY_TYPE_USB,
@@ -498,13 +635,17 @@ static const struct power_supply_desc max77705_monitor_psy_desc = {
 	.properties = max77705_monitor_props,
 	.num_properties = ARRAY_SIZE(max77705_monitor_props),
 	.get_property = max77705_chg_get_property,
+	.set_property = max77705_monitor_set_property,
+	.property_is_writeable = max77705_monitor_property_is_writeable,
+	.charge_behaviours = BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO) |
+			     BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE),
 };
 
 static irqreturn_t max77705_monitor_irq(int irq, void *data)
 {
 	struct max77705_charger_data *chg = data;
 
-	power_supply_changed(chg->psy_chg);
+	max77705_queue_keepalive(chg);
 	return IRQ_HANDLED;
 }
 
@@ -668,6 +809,18 @@ static int max77705_charger_probe(struct i2c_client *i2c)
 	pscfg.fwnode = dev_fwnode(dev);
 	pscfg.drv_data = chg;
 
+	if (monitor_only) {
+		ret = devm_mutex_init(dev, &chg->keepalive_lock);
+		if (ret)
+			return ret;
+		INIT_WORK(&chg->keepalive_work, max77705_keepalive_work);
+		alarm_init(&chg->keepalive_alarm, ALARM_BOOTTIME,
+			   max77705_keepalive_alarm);
+		ret = devm_device_init_wakeup(dev);
+		if (ret)
+			return ret;
+	}
+
 	chg->psy_chg = devm_power_supply_register(dev, monitor_only ?
 						  &max77705_monitor_psy_desc :
 						  &max77705_charger_psy_desc, &pscfg);
@@ -687,9 +840,18 @@ static int max77705_charger_probe(struct i2c_client *i2c)
 		if (ret)
 			return ret;
 
-		return devm_request_threaded_irq(dev, regmap_irq_get_virq(irq_data, MAX77705_CHG_I),
-						 NULL, max77705_monitor_irq, IRQF_ONESHOT,
-						 "chg-irq", chg);
+		ret = devm_add_action_or_reset(dev, max77705_keepalive_stop, chg);
+		if (ret)
+			return ret;
+
+		ret = devm_request_threaded_irq(dev, regmap_irq_get_virq(irq_data, MAX77705_CHG_I),
+						NULL, max77705_monitor_irq, IRQF_ONESHOT,
+						"chg-irq", chg);
+		if (ret)
+			return ret;
+
+		max77705_queue_keepalive(chg);
+		return 0;
 	}
 
 	chg->wqueue = devm_alloc_ordered_workqueue(dev, "%s", 0, dev_name(dev));
@@ -725,6 +887,15 @@ static int max77705_charger_probe(struct i2c_client *i2c)
 	return devm_add_action_or_reset(dev, max77705_charger_disable, chg);
 }
 
+static void max77705_charger_shutdown(struct i2c_client *i2c)
+{
+	struct max77705_charger_data *chg = i2c_get_clientdata(i2c);
+
+	/* the boot loader and the next kernel take over the watchdog */
+	if (device_property_read_bool(chg->dev, "maxim,monitor-only"))
+		max77705_keepalive_stop(chg);
+}
+
 static const struct of_device_id max77705_charger_of_match[] = {
 	{ .compatible = "maxim,max77705-charger" },
 	{ }
@@ -737,6 +908,7 @@ static struct i2c_driver max77705_charger_driver = {
 		.of_match_table = max77705_charger_of_match,
 	},
 	.probe = max77705_charger_probe,
+	.shutdown = max77705_charger_shutdown,
 };
 module_i2c_driver(max77705_charger_driver);
 
