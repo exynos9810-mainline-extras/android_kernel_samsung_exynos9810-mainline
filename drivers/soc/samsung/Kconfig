@@ -46,6 +46,13 @@ config EXYNOS9810_ACPM
 	  Mailbox/SRAM IPC to the APM firmware that performs DVFS and PMIC
 	  access on the Exynos 9810.
 
+config EXYNOS9810_PD
+	bool "Exynos 9810 local power domains"
+	depends on ARCH_EXYNOS || COMPILE_TEST
+	select PM_GENERIC_DOMAINS
+	default ARCH_EXYNOS && ARM64
+	help
+	  Power domains (G3D, ...) of the Exynos 9810, switched through the PMU.
 
 config EXYNOS_USI
 	tristate "Exynos USI (Universal Serial Interface) driver"
@@ -95,6 +102,30 @@ config SAMSUNG_PM_CHECK_CHUNKSIZE
 	  corruption over suspend and resume. A smaller value will mean that
 	  the CRC data block will take more memory, but will identify any
 	  faults with better precision.
+
+config EXYNOS9810_USI_V2
+	bool "Exynos 9810 USI v2 protocol selector (I2C/SPI/UART)"
+	depends on ARM64 && ARCH_EXYNOS
+	default ARCH_EXYNOS && ARM64
+	help
+	  Selects the serial protocol of the Exynos 9810 USI blocks from the
+	  device tree. Needed by the I2C buses of the CMGP block (PMIC, charger).
+
+config EXYNOS9810_DECON_TAKEOVER
+	bool "Exynos 9810 DECON command-mode takeover (bring-up aid)"
+	depends on ARM64 && ARCH_EXYNOS
+	help
+	  Keeps triggering the bootloader-configured DECON so that a simple
+	  framebuffer reaches the command mode panel. Temporary, until the DRM
+	  driver for DECON/DPP/DSIM exists.
+
+config EXYNOS9810_FLAT_SOC
+	bool "Register Exynos9810 soc children directly under /sys/devices/platform"
+	depends on ARM64 && ARCH_EXYNOS
+	help
+	  Keeps sysfs paths like /sys/devices/platform/11120000.ufs as on the
+	  vendor kernel, which Android's ueventd relies on for the
+	  /dev/block/platform/<dev>/by-name symlinks. Galaxy S9 (star2lte).
 
 config EXYNOS_REGULATOR_COUPLER
 	bool "Exynos SoC Regulator Coupler" if COMPILE_TEST
