@@ -45,6 +45,11 @@
 
 #include <asm/irq.h>
 
+/* USI registers inside the UART's register window */
+#define EXYNOS_USI_CON			0xc4
+#define EXYNOS_USI_OPTION		0xc8
+#define EXYNOS_USI_HWACG_CLKREQ_ON	BIT(1)
+
 /* UART name and device definitions */
 
 #define S3C24XX_SERIAL_NAME	"ttySAC"
@@ -96,6 +101,8 @@ struct s3c24xx_serial_drv_data {
 	const struct s3c24xx_uart_info	info;
 	const struct s3c2410_uartcfg	def_cfg;
 	const unsigned int		fifosize[UART_NR];
+	/* The port is part of a USI block whose reset the driver must release. */
+	const bool			usi_reset;
 };
 
 struct s3c24xx_uart_dma {
@@ -152,6 +159,7 @@ struct s3c24xx_uart_port {
 	const struct s3c2410_uartcfg	*cfg;
 
 	struct s3c24xx_uart_dma		*dma;
+	bool				usi_reset;
 };
 
 static void s3c24xx_serial_tx_chars(struct s3c24xx_uart_port *ourport);
@@ -1748,8 +1756,19 @@ static void s3c24xx_serial_resetport(struct uart_port *port,
 				     const struct s3c2410_uartcfg *cfg)
 {
 	const struct s3c24xx_uart_info *info = s3c24xx_port_to_info(port);
-	u32 ucon = rd_regl(port, S3C2410_UCON);
+	u32 ucon;
 
+	/*
+	 * USI_RESET is set out of reset and again after the block loses power.
+	 * Until it is cleared the UART neither shifts nor interrupts.
+	 */
+	if (to_ourport(port)->usi_reset) {
+		wr_regl(port, EXYNOS_USI_CON, 0);
+		udelay(1);
+		wr_regl(port, EXYNOS_USI_OPTION, EXYNOS_USI_HWACG_CLKREQ_ON);
+	}
+
+	ucon = rd_regl(port, S3C2410_UCON);
 	ucon &= (info->clksel_mask | info->ucon_mask);
 	wr_regl(port, S3C2410_UCON, ucon | cfg->ucon);
 
@@ -1964,6 +1983,7 @@ static int s3c24xx_serial_probe(struct platform_device *pdev)
 	}
 
 	ourport->baudclk = ERR_PTR(-EINVAL);
+	ourport->usi_reset = ourport->drv_data->usi_reset;
 	ourport->info = &ourport->drv_data->info;
 	ourport->cfg = (dev_get_platdata(&pdev->dev)) ?
 			dev_get_platdata(&pdev->dev) :
@@ -2492,6 +2512,13 @@ static const struct s3c24xx_serial_drv_data exynos8895_serial_drv_data = {
 	.fifosize = { 0 },
 };
 
+static const struct s3c24xx_serial_drv_data exynos9810_serial_drv_data = {
+	EXYNOS_COMMON_SERIAL_DRV_DATA,
+	/* samsung,uart-fifosize must be specified in the device tree. */
+	.fifosize = { 0 },
+	.usi_reset = true,
+};
+
 static const struct s3c24xx_serial_drv_data gs101_serial_drv_data = {
 	.info = {
 		.name		= "Google GS101 UART",
@@ -2523,6 +2550,7 @@ static const struct s3c24xx_serial_drv_data gs101_serial_drv_data = {
 #define EXYNOS5433_SERIAL_DRV_DATA (&exynos5433_serial_drv_data)
 #define EXYNOS850_SERIAL_DRV_DATA (&exynos850_serial_drv_data)
 #define EXYNOS8895_SERIAL_DRV_DATA (&exynos8895_serial_drv_data)
+#define EXYNOS9810_SERIAL_DRV_DATA (&exynos9810_serial_drv_data)
 #define GS101_SERIAL_DRV_DATA (&gs101_serial_drv_data)
 
 #else
@@ -2530,6 +2558,7 @@ static const struct s3c24xx_serial_drv_data gs101_serial_drv_data = {
 #define EXYNOS5433_SERIAL_DRV_DATA NULL
 #define EXYNOS850_SERIAL_DRV_DATA NULL
 #define EXYNOS8895_SERIAL_DRV_DATA NULL
+#define EXYNOS9810_SERIAL_DRV_DATA NULL
 #define GS101_SERIAL_DRV_DATA NULL
 #endif
 
@@ -2647,6 +2676,8 @@ static const struct of_device_id s3c24xx_uart_dt_match[] = {
 		.data = GS101_SERIAL_DRV_DATA },
 	{ .compatible = "samsung,exynos8895-uart",
 		.data = EXYNOS8895_SERIAL_DRV_DATA },
+	{ .compatible = "samsung,exynos9810-uart",
+		.data = EXYNOS9810_SERIAL_DRV_DATA },
 	{},
 };
 MODULE_DEVICE_TABLE(of, s3c24xx_uart_dt_match);

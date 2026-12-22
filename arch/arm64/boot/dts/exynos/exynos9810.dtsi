@@ -539,7 +539,7 @@
 		};
 
 		serial_0: serial@10440000 {
-			compatible = "samsung,exynos8895-uart";
+			compatible = "samsung,exynos9810-uart";
 			reg = <0x10440000 0x100>;
 			interrupts = <GIC_SPI 397 IRQ_TYPE_LEVEL_HIGH>;
 			pinctrl-names = "default";
@@ -558,7 +558,7 @@
 		};
 
 		serial_1: serial@10840000 {
-			compatible = "samsung,exynos8895-uart";
+			compatible = "samsung,exynos9810-uart";
 			reg = <0x10840000 0x100>;
 			interrupts = <GIC_SPI 422 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_UART_BT_IPCLKPORT_PCLK>,
