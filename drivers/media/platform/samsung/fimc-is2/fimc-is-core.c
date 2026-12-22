@@ -906,6 +906,11 @@ static int fimc_is_probe(struct platform_device *pdev)
 	probe_info("%s:start(%ld, %ld)\n", __func__,
 		sizeof(struct fimc_is_core), sizeof(struct fimc_is_video_ctx));
 
+	ret = fimc_is_qos_probe(&pdev->dev);
+	if (ret)
+		return ret;
+	ret = -ENODEV;
+
 	core = kzalloc(sizeof(struct fimc_is_core), GFP_KERNEL);
 	if (!core) {
 		probe_err("core is NULL");
