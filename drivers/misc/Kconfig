@@ -596,6 +596,16 @@ config PKVM_IOMMU_TEMPLATE
 
 	  Say N here unless you know what you are doing.
 
+config BCM477X_GNSS
+	tristate "Broadcom BCM477x GNSS receiver on SPI"
+	depends on SPI && GPIOLIB
+	depends on OF
+	select FW_LOADER
+	help
+	  Transport for the Broadcom BCM477x GNSS receiver found in Samsung
+	  phones, as used by its vendor daemon: the /dev/ttyBCM byte stream,
+	  the control and patch firmware nodes and the receiver's power switch.
+
 source "drivers/misc/c2port/Kconfig"
 source "drivers/misc/eeprom/Kconfig"
 source "drivers/misc/cb710/Kconfig"

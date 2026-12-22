@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/gnss/brcm,bcm47752.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Broadcom BCM47752 GNSS receiver on SPI
+
+maintainers:
+  - Sourajit Karmakar <sourajit.karmakar@gmail.com>
+
+description:
+  GNSS receiver and sensor hub that the host talks to over SPI, with three
+  GPIOs for the wake-up handshake. The host downloads its firmware.
+
+allOf:
+  - $ref: /schemas/spi/spi-peripheral-props.yaml#
+
+properties:
+  compatible:
+    const: brcm,bcm47752
+
+  reg:
+    maxItems: 1
+
+  host-wake-gpios:
+    maxItems: 1
+    description: Driven high by the receiver while it has data for the host.
+
+  mcu-req-gpios:
+    maxItems: 1
+    description: Driven high by the host before and during a transfer.
+
+  mcu-resp-gpios:
+    maxItems: 1
+    description: Driven high by the receiver once it is ready for the transfer.
+
+  power-gpios:
+    maxItems: 1
+    description: Power-enable input of the receiver.
+
+  vdd-supply:
+    description: Supply of the receiver.
+
+required:
+  - compatible
+  - reg
+  - host-wake-gpios
+  - mcu-req-gpios
+  - mcu-resp-gpios
+  - power-gpios
+  - vdd-supply
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+
+    spi {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        gnss@0 {
+            compatible = "brcm,bcm47752";
+            reg = <0>;
+            spi-max-frequency = <25000000>;
+            spi-cpol;
+            spi-cpha;
+            host-wake-gpios = <&gpa1 7 GPIO_ACTIVE_HIGH>;
+            mcu-req-gpios = <&gph0 5 GPIO_ACTIVE_HIGH>;
+            mcu-resp-gpios = <&gph0 4 GPIO_ACTIVE_HIGH>;
+            power-gpios = <&gpg0 2 GPIO_ACTIVE_HIGH>;
+            vdd-supply = <&vdd_mcu_1p8>;
+        };
+    };
