@@ -124,10 +124,26 @@ static int pd_wait(struct exynos9810_pd *pd, u32 want)
 	return readl_poll_timeout(pd->regs + PD_STATUS, val, (val & PD_MASK) == want, 10, 10000);
 }
 
+/*
+ * The domain's TZPC registers come back secure-only; until the secure world
+ * restores them the non-secure accesses of this kernel raise an SError.
+ */
+static void pd_tz_restore(struct exynos9810_pd *pd)
+{
+	struct arm_smccc_res res;
+
+	if (!pd->smc_addr)
+		return;
+	arm_smccc_smc(SMC_CMD_PREPARE_PD_ONOFF, PD_WAKEUP_PD_DOWN, pd->smc_addr, 0, 0, 0, 0, 0,
+		      &res);
+	if (res.a0)
+		pr_warn("%s: secure world refused the DTZPC restore (%#lx)\n", pd->genpd.name,
+			res.a0);
+}
+
 static int exynos9810_pd_power_on(struct generic_pm_domain *genpd)
 {
 	struct exynos9810_pd *pd = to_pd(genpd);
-	struct arm_smccc_res res;
 	int ret;
 
 	/* the bus bridges of the domain only complete their handshake while clocked */
@@ -147,17 +163,7 @@ static int exynos9810_pd_power_on(struct generic_pm_domain *genpd)
 		return ret;
 	}
 
-	/*
-	 * The domain's TZPC registers come back secure-only; until the secure
-	 * world restores them the non-secure writes below raise an SError.
-	 */
-	if (pd->smc_addr) {
-		arm_smccc_smc(SMC_CMD_PREPARE_PD_ONOFF, PD_WAKEUP_PD_DOWN, pd->smc_addr, 0, 0, 0, 0, 0,
-			      &res);
-		if (res.a0)
-			pr_warn("%s: secure world refused the DTZPC restore (%#lx)\n", genpd->name,
-				res.a0);
-	}
+	pd_tz_restore(pd);
 
 	pd_restore_regs(&pd->cmu_save);
 	pd_restore_regs(&pd->sysreg_save);
@@ -305,6 +311,13 @@ static int exynos9810_pd_probe(struct platform_device *pdev)
 		pd->genpd.flags |= GENPD_FLAG_ALWAYS_ON;
 
 	is_on = (readl(pd->regs + PD_STATUS) & PD_MASK) == PD_MASK;
+	/*
+	 * The bootloader leaves some domains powered but with their registers
+	 * still secure-only, which a domain that is never cycled stays.
+	 */
+	if (is_on && of_property_read_bool(dev->of_node, "samsung,tz-restore-at-boot"))
+		pd_tz_restore(pd);
+
 	ret = pm_genpd_init(&pd->genpd, NULL, !is_on);
 	if (ret)
 		return ret;
