@@ -1150,3 +1150,64 @@
 		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
 	};
 };
+
+&usi_chub0 {
+	status = "okay";
+};
+
+&spi_chub0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&spi_chub0_bus &spi_chub0_miso>;
+	cs-gpios = <&gph0 3 GPIO_ACTIVE_LOW>;
+	num-cs = <1>;
+	status = "okay";
+
+	gnss@0 {
+		compatible = "brcm,bcm47752";
+		reg = <0>;
+		spi-max-frequency = <25000000>;
+		spi-cpol;
+		spi-cpha;
+		host-wake-gpios = <&gpa1 7 GPIO_ACTIVE_HIGH>;
+		mcu-req-gpios = <&gph0 5 GPIO_ACTIVE_HIGH>;
+		mcu-resp-gpios = <&gph0 4 GPIO_ACTIVE_HIGH>;
+		power-gpios = <&gpg0 2 GPIO_ACTIVE_HIGH>;
+		vdd-supply = <&vdd_mcu_1p8>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&gnss_host_wake &gnss_mcu_req &gnss_mcu_resp &gnss_power>;
+
+		controller-data {
+			samsung,spi-feedback-delay = <0>;
+		};
+	};
+};
+
+&pinctrl_alive {
+	gnss_host_wake: gnss-host-wake-pins {
+		samsung,pins = "gpa1-7";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+	};
+};
+
+&pinctrl_chub {
+	gnss_mcu_req: gnss-mcu-req-pins {
+		samsung,pins = "gph0-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+
+	gnss_mcu_resp: gnss-mcu-resp-pins {
+		samsung,pins = "gph0-4";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+&pinctrl_peric0 {
+	gnss_power: gnss-power-pins {
+		samsung,pins = "gpg0-2";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+	};
+};
