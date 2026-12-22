@@ -86,7 +86,7 @@ SYM_CODE_START(primary_entry)
 #ifdef CONFIG_STAR2LTE_RELOCATE_IMAGE
 	/*
 	 * Run from a fixed, 2 MiB-aligned copy of the image. MMU is off, so adrp
-	 * yields physical addresses. x0-x3 (boot arguments) stay untouched; x4-x18
+	 * yields physical addresses. x0 (the FDT) stays untouched; x4-x18
 	 * are scratch.
 	 */
 	adrp	x4, _text			// where S-Boot put us
@@ -122,6 +122,10 @@ SYM_CODE_START(primary_entry)
 	add	x11, x11, x5
 	br	x11				// continue in the copy
 3:
+	/* S-Boot leaves values in x1-x3, which the boot protocol keeps zero. */
+	mov	x1, xzr
+	mov	x2, xzr
+	mov	x3, xzr
 #endif
 	bl	record_mmu_state
 	bl	preserve_boot_args
