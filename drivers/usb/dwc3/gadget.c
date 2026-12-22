@@ -2736,6 +2736,7 @@ static int dwc3_gadget_soft_disconnect(struct dwc3 *dwc)
 	}
 
 	dwc->connected = false;
+	__pm_relax(dwc->connected_ws);
 
 	/*
 	 * Attempt to end pending SETUP status phase, and not wait for the
@@ -4155,6 +4156,7 @@ static void dwc3_gadget_disconnect_interrupt(struct dwc3 *dwc)
 	dwc3_gadget_dctl_write_safe(dwc, reg);
 
 	dwc->connected = false;
+	__pm_relax(dwc->connected_ws);
 
 	dwc3_disconnect_gadget(dwc);
 
@@ -4266,6 +4268,8 @@ static void dwc3_gadget_conndone_interrupt(struct dwc3 *dwc)
 
 	if (!dwc->softconnect)
 		return;
+
+	__pm_stay_awake(dwc->connected_ws);
 
 	reg = dwc3_readl(dwc, DWC3_DSTS);
 	speed = reg & DWC3_DSTS_CONNECTSPD;
@@ -4405,6 +4409,7 @@ static void dwc3_gadget_conndone_interrupt(struct dwc3 *dwc)
 static void dwc3_gadget_wakeup_interrupt(struct dwc3 *dwc, unsigned int evtinfo)
 {
 	dwc->suspended = false;
+	__pm_stay_awake(dwc->connected_ws);
 
 	/*
 	 * TODO take core out of low power mode when that's
@@ -4547,6 +4552,7 @@ static void dwc3_gadget_suspend_interrupt(struct dwc3 *dwc,
 	if (!dwc->suspended && next == DWC3_LINK_STATE_U3) {
 		dwc->suspended = true;
 		dwc3_suspend_gadget(dwc);
+		__pm_relax(dwc->connected_ws);
 	}
 
 	dwc->link_state = next;
@@ -4942,6 +4948,11 @@ int dwc3_gadget_init(struct dwc3 *dwc)
 	else
 		dwc3_gadget_set_speed(dwc->gadget, dwc->maximum_speed);
 
+	/* Suspending would drop the session: the controller is powered down */
+	if (device_property_read_bool(dwc->dev, "snps,stay-awake-when-connected"))
+		dwc->connected_ws = wakeup_source_register(dwc->dev,
+							   "dwc3-connected");
+
 	/* No system wakeup if no gadget driver bound */
 	if (dwc->sys_wakeup)
 		device_wakeup_disable(dwc->sysdev);
@@ -4980,6 +4991,7 @@ void dwc3_gadget_exit(struct dwc3 *dwc)
 	mutex_destroy(&dwc->connect_mutex);
 	dwc3_enable_susphy(dwc, true);
 	usb_del_gadget(dwc->gadget);
+	wakeup_source_unregister(dwc->connected_ws);
 	dwc3_gadget_free_endpoints(dwc);
 	usb_put_gadget(dwc->gadget);
 	dma_free_coherent(dwc->sysdev, DWC3_BOUNCE_SIZE, dwc->bounce,
