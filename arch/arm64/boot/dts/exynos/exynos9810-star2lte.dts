@@ -38,6 +38,32 @@
 		regulator-boot-on;
 	};
 
+	fp_vdd: regulator-fingerprint {
+		compatible = "regulator-fixed";
+		regulator-name = "fingerprint-vdd";
+		gpio = <&gpm43 0 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	/*
+	 * Egis ET510 on the PERIC0 USI00 SPI port. The port, its USI mode
+	 * register and its pins belong to the secure world (touching the mode
+	 * register raises an SError), so the sensor is not an SPI child and the
+	 * USI wrapper is not described.
+	 */
+	fingerprint {
+		compatible = "egistec,et510";
+		interrupts-extended = <&gpa1 3 IRQ_TYPE_EDGE_RISING>;
+		reset-gpios = <&bt_ioexpander 6 GPIO_ACTIVE_LOW>;
+		vdd-supply = <&fp_vdd>;
+		clocks = <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_USI00_USI_IPCLKPORT_PCLK>,
+			 <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_USI00_USI_IPCLKPORT_IPCLK>;
+		clock-names = "pclk", "spi";
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&fp_irq>;
+		pinctrl-1 = <&fp_irq_sleep>;
+	};
+
 	vpcie3v3: regulator-wlan {
 		compatible = "regulator-fixed";
 		regulator-name = "wlan-reg-on";
@@ -1229,5 +1255,19 @@
 		samsung,pins = "gpa0-1";
 		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
 		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+	};
+};
+
+&pinctrl_alive {
+	fp_irq: fp-irq-pins {
+		samsung,pins = "gpa1-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+
+	fp_irq_sleep: fp-irq-sleep-pins {
+		samsung,pins = "gpa1-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
 	};
 };
