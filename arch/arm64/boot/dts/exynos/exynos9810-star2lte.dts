@@ -841,11 +841,15 @@
 			compatible = "maxim,max77705-usbc";
 		};
 
-		/* linear resonant actuator, driven by the PWM on gpp3-1 */
+		/*
+		 * Linear resonant actuator, driven by the PWM on gpp3-1. The
+		 * chip divides the PWM by 128 and the actuator resonates near
+		 * 160 Hz. The timer counts in 1 us steps, so 49 us is closest.
+		 */
 		haptic {
 			compatible = "maxim,max77705-haptic";
 			haptic-supply = <&motor_vdd>;
-			pwms = <&pwm 1 48828 0>;
+			pwms = <&pwm 1 49000 0>;
 			maxim,max-duty-cycle-percent = <75>;
 			pinctrl-names = "default";
 			pinctrl-0 = <&motor_pwm>;
