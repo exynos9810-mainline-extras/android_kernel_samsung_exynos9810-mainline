@@ -215,18 +215,6 @@ static inline int _smc(union mc_fc_generic *mc_fc_generic)
 #endif /* __ARM_VE_A9X4_QEMU__ */
 #endif /* !CONFIG_ARM64 */
 
-		{
-			static int diag_n;
-
-			if (diag_n < 12) {
-				diag_n++;
-				pr_err("TEEDIAG smc#%d cpu%d in x0=%x x1=%x x2=%x x3=%x -> x0=%llx x1=%llx x2=%llx x3=%llx\n",
-				       diag_n, raw_smp_processor_id(),
-				       mc_fc_generic->as_in.cmd, mc_fc_generic->as_in.param[0],
-				       mc_fc_generic->as_in.param[1], mc_fc_generic->as_in.param[2],
-				       reg0, reg1, reg2, reg3);
-			}
-		}
 		/* set response */
 		mc_fc_generic->as_out.resp     = reg0;
 		mc_fc_generic->as_out.ret      = reg1;
