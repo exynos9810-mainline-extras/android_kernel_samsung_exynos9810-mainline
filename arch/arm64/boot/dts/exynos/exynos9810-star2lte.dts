@@ -45,6 +45,17 @@
 		enable-active-high;
 	};
 
+	motor_vdd: regulator-motor {
+		compatible = "regulator-fixed";
+		regulator-name = "motor-vdd";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpg1 7 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		pinctrl-names = "default";
+		pinctrl-0 = <&motor_boost_en>;
+	};
+
 	/*
 	 * Egis ET510 on the PERIC0 USI00 SPI port. The port, its USI mode
 	 * register and its pins belong to the secure world (touching the mode
@@ -773,6 +784,15 @@
 		usbc {
 			compatible = "maxim,max77705-usbc";
 		};
+
+		/* linear resonant actuator, driven by the PWM on gpp3-1 */
+		haptic {
+			compatible = "maxim,max77705-haptic";
+			haptic-supply = <&motor_vdd>;
+			pwms = <&pwm 1 48828 0>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&motor_pwm>;
+		};
 	};
 
 	fuel-gauge@36 {
@@ -1270,4 +1290,24 @@
 		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
 		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
 	};
+};
+
+/* Vibration motor */
+&pinctrl_peric0 {
+	motor_boost_en: motor-boost-en-pins {
+		samsung,pins = "gpg1-7";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+
+	motor_pwm: motor-pwm-pins {
+		samsung,pins = "gpp3-1";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+	};
+};
+
+&pwm {
+	samsung,pwm-outputs = <1>;
+	status = "okay";
 };
