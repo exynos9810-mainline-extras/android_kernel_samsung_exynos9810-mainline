@@ -26,6 +26,7 @@ struct samsung_clk_pll {
 	unsigned short		enable_offs;
 	/* PLL lock status bit offset in @con_reg register */
 	unsigned short		lock_offs;
+	unsigned short		con3_offs;	/* PLL1031X */
 	enum samsung_pll_type	type;
 	unsigned int		rate_count;
 	struct samsung_pll_rate_table rate_table[] __counted_by(rate_count);
@@ -1337,6 +1338,8 @@ static const struct clk_ops samsung_pll531x_clk_ops = {
 #define PLL1031X_MDIV_SHIFT	(16)
 #define PLL1031X_PDIV_SHIFT	(8)
 #define PLL1031X_SDIV_SHIFT	(0)
+#define PLL1031X_LOCK_STAT_SHIFT	(29)
+#define PLL1031X_ENABLE_SHIFT	(31)
 
 #define PLL1031X_KDIV_MASK	(0xffff)
 #define PLL1031X_KDIV_SHIFT	(0)
@@ -1349,15 +1352,17 @@ static unsigned long samsung_pll1031x_recalc_rate(struct clk_hw *hw,
 						  unsigned long parent_rate)
 {
 	struct samsung_clk_pll *pll = to_clk_pll(hw);
-	u32 mdiv, pdiv, sdiv, kdiv, pll_con0, pll_con3;
+	u32 mdiv, pdiv, sdiv, pll_con0, pll_con3;
 	u64 fvco = parent_rate;
+	s16 kdiv;
 
 	pll_con0 = readl_relaxed(pll->con_reg);
-	pll_con3 = readl_relaxed(pll->con_reg + 0xc);
+	pll_con3 = readl_relaxed(pll->con_reg + pll->con3_offs);
 	mdiv = (pll_con0 >> PLL1031X_MDIV_SHIFT) & PLL1031X_MDIV_MASK;
 	pdiv = (pll_con0 >> PLL1031X_PDIV_SHIFT) & PLL1031X_PDIV_MASK;
 	sdiv = (pll_con0 >> PLL1031X_SDIV_SHIFT) & PLL1031X_SDIV_MASK;
-	kdiv = (pll_con3 & PLL1031X_KDIV_MASK);
+	/* K is a two's complement fraction */
+	kdiv = pll_con3 & PLL1031X_KDIV_MASK;
 
 	fvco *= (mdiv << PLL1031X_MDIV_SHIFT) + kdiv;
 	do_div(fvco, (pdiv << sdiv));
@@ -1376,7 +1381,7 @@ static bool samsung_pll1031x_mpk_change(u32 pll_con0, u32 pll_con3,
 	old_kdiv = (pll_con3 >> PLL1031X_KDIV_SHIFT) & PLL1031X_KDIV_MASK;
 
 	return (old_mdiv != rate->mdiv || old_pdiv != rate->pdiv ||
-		old_kdiv != rate->kdiv);
+		old_kdiv != (rate->kdiv & PLL1031X_KDIV_MASK));
 }
 
 static int samsung_pll1031x_set_rate(struct clk_hw *hw, unsigned long drate,
@@ -1395,7 +1400,7 @@ static int samsung_pll1031x_set_rate(struct clk_hw *hw, unsigned long drate,
 	}
 
 	con0 = readl_relaxed(pll->con_reg);
-	con3 = readl_relaxed(pll->con_reg + 0xc);
+	con3 = readl_relaxed(pll->con_reg + pll->con3_offs);
 
 	if (!(samsung_pll1031x_mpk_change(con0, con3, rate))) {
 		/* If only s change, change just s value only */
@@ -1419,19 +1424,22 @@ static int samsung_pll1031x_set_rate(struct clk_hw *hw, unsigned long drate,
 		(rate->sdiv << PLL1031X_SDIV_SHIFT);
 
 	/* Set PLL K, MFR and MRR values. */
-	con3 = readl_relaxed(pll->con_reg + 0xc);
+	con3 = readl_relaxed(pll->con_reg + pll->con3_offs);
 	con3 &= ~((PLL1031X_KDIV_MASK << PLL1031X_KDIV_SHIFT) |
 		  (PLL1031X_MFR_MASK << PLL1031X_MFR_SHIFT) |
 		  (PLL1031X_MRR_MASK << PLL1031X_MRR_SHIFT));
-	con3 |= (rate->kdiv << PLL1031X_KDIV_SHIFT) |
+	con3 |= ((rate->kdiv & PLL1031X_KDIV_MASK) << PLL1031X_KDIV_SHIFT) |
 		(rate->mfr << PLL1031X_MFR_SHIFT) |
 		(rate->mrr << PLL1031X_MRR_SHIFT);
 
 	/* Write configuration to PLL */
 	writel_relaxed(con0, pll->con_reg);
-	writel_relaxed(con3, pll->con_reg + 0xc);
+	writel_relaxed(con3, pll->con_reg + pll->con3_offs);
 
 	/* Wait for PLL lock if the PLL is enabled */
+	if (!(con0 & BIT(pll->enable_offs)))
+		return 0;
+
 	return samsung_pll_lock_wait(pll, BIT(pll->lock_offs));
 }
 
@@ -1439,6 +1447,8 @@ static const struct clk_ops samsung_pll1031x_clk_ops = {
 	.recalc_rate = samsung_pll1031x_recalc_rate,
 	.determine_rate = samsung_pll_determine_rate,
 	.set_rate = samsung_pll1031x_set_rate,
+	.enable = samsung_pll3xxx_enable,
+	.disable = samsung_pll3xxx_disable,
 };
 
 static const struct clk_ops samsung_pll1031x_clk_min_ops = {
@@ -1731,6 +1741,9 @@ static void __init _samsung_clk_register_pll(struct samsung_clk_provider *ctx,
 		init.ops = &samsung_pll531x_clk_ops;
 		break;
 	case pll_1031x:
+		pll->enable_offs = PLL1031X_ENABLE_SHIFT;
+		pll->lock_offs = PLL1031X_LOCK_STAT_SHIFT;
+		pll->con3_offs = pll_clk->con3_delta ?: 0xc;
 		if (!pll->rate_count)
 			init.ops = &samsung_pll1031x_clk_min_ops;
 		else
