@@ -21,4 +21,13 @@ config TRUSTONIC_TEE_DEBUG
 	help
 	  Enable verbose (devel level) messages from the Trustonic driver.
 
+config SECURE_OS_CONTROL
+	bool "Secure OS control"
+	depends on TRUSTONIC_TEE
+	help
+	  Enable the secure OS control sysfs files in
+	  /sys/devices/system/sec_os_ctrl. They show the core that runs the
+	  secure OS, and move it to a big core for work that needs the speed,
+	  such as iris recognition.
+
 endmenu
