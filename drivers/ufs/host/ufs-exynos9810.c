@@ -739,7 +739,9 @@ static int exynos9810_ufs_init(struct ufs_hba *hba)
 	hba->quirks = UFSHCD_QUIRK_PRDT_BYTE_GRAN |
 		      UFSHCI_QUIRK_BROKEN_REQ_LIST_CLR |
 		      UFSHCI_QUIRK_SKIP_RESET_INTR_AGGR |
-		      UFSHCD_QUIRK_BROKEN_OCS_FATAL_ERROR;
+		      UFSHCD_QUIRK_BROKEN_OCS_FATAL_ERROR |
+		      /* the CAL tables program the UniPro timeouts */
+		      UFSHCD_QUIRK_SKIP_DEF_UNIPRO_TIMEOUT_SETTING;
 
 	/*
 	 * Clock gating and hibern8 are left off for now: the unipro/hci gates
