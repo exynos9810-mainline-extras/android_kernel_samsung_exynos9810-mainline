@@ -24,7 +24,10 @@ properties:
 
   maxim,monitor-only:
     type: boolean
-    description: Expose VBUS and charge status while retaining charger settings.
+    description:
+      Expose VBUS and charge status while retaining the charger settings of the
+      firmware. The charger watchdog is still fed, and charging is only enabled
+      while the battery temperature is in the safe range.
 
   reg:
     maxItems: 1
