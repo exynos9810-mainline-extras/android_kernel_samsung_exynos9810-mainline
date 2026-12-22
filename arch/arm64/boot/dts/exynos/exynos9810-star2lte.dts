@@ -790,6 +790,7 @@
 			compatible = "maxim,max77705-haptic";
 			haptic-supply = <&motor_vdd>;
 			pwms = <&pwm 1 48828 0>;
+			maxim,max-duty-cycle-percent = <75>;
 			pinctrl-names = "default";
 			pinctrl-0 = <&motor_pwm>;
 		};
