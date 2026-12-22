@@ -81,8 +81,9 @@ int fimc_is_fpsimd_worker_fn(void *worker);
 /*
  * Performance requests. The 4.9 Exynos pm_qos classes had no mainline
  * equivalent: CPU frequency limits map to frequency QoS of the cluster's
- * cpufreq policy, the rest (bus/interconnect throughput, CPU hotplug) have no
- * provider on this platform yet and are only recorded.
+ * cpufreq policy, bus and camera domain throughput to minimum rates of the
+ * ACPM DVFS clocks. CPU hotplug requests have no provider and are only
+ * recorded.
  */
 #include <linux/cpufreq.h>
 #include <linux/pm_qos.h>
@@ -107,6 +108,9 @@ struct fimc_is_qos_request {
 	struct freq_qos_request freq;
 };
 
+struct device;
+
+int fimc_is_qos_probe(struct device *dev);
 int fimc_is_qos_add_request(struct fimc_is_qos_request *req,
 			    enum fimc_is_qos_class class, s32 value);
 void fimc_is_qos_update_request(struct fimc_is_qos_request *req, s32 value);
