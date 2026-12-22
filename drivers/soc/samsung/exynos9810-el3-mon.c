@@ -132,7 +132,8 @@ static int __init el3_mon_init(void)
 		dcache_clean_inval_poc((unsigned long)smc_debug_mem, (unsigned long)smc_debug_mem + size);
 		ret = el3_smc(SMC_CMD_SET_DEBUG_MEM, virt_to_phys(smc_debug_mem), size, 0);
 		if (ret != size) {
-			pr_err("el3_mon: debug memory refused (%#lx)\n", ret);
+			/* retail monitors do not take one */
+			pr_info("el3_mon: debug memory refused (%#lx)\n", ret);
 			kfree(smc_debug_mem);
 			smc_debug_mem = NULL;
 		}
