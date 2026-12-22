@@ -45,6 +45,62 @@
 		enable-active-high;
 	};
 
+	adc_vdd: regulator-adc {
+		compatible = "regulator-fixed";
+		regulator-name = "vdd_adc";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+	};
+
+	/* thermistor next to the application processor */
+	ap_thermistor: thermistor-ap {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&adc 0>;
+		io-channel-names = "sensor-channel";
+		temperature-lookup-table =
+			<(-20000) 1616>,
+			<(-15000) 1570>,
+			<(-10000) 1519>,
+			<(-5000) 1451>,
+			<0 1378>,
+			<5000 1288>,
+			<10000 1192>,
+			<15000 1092>,
+			<20000 1010>,
+			<25000 892>,
+			<30000 787>,
+			<35000 705>,
+			<40000 608>,
+			<45000 531>,
+			<50000 459>,
+			<55000 392>,
+			<60000 341>,
+			<65000 290>,
+			<70000 246>,
+			<75000 211>,
+			<80000 179>,
+			<85000 147>,
+			<90000 120>;
+	};
+
+	thermal-zones {
+		skin-thermal {
+			polling-delay-passive = <1000>;
+			polling-delay = <5000>;
+			thermal-sensors = <&ap_thermistor>;
+
+			trips {
+				skin-hot {
+					temperature = <80000>;
+					hysteresis = <2000>;
+					type = "hot";
+				};
+			};
+		};
+	};
+
 	motor_vdd: regulator-motor {
 		compatible = "regulator-fixed";
 		regulator-name = "motor-vdd";
@@ -1310,5 +1366,10 @@
 
 &pwm {
 	samsung,pwm-outputs = <1>;
+	status = "okay";
+};
+
+&adc {
+	vdd-supply = <&adc_vdd>;
 	status = "okay";
 };
