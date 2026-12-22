@@ -722,15 +722,13 @@ static int pdp_probe(struct platform_device *pdev)
 	struct device_node *dnode;
 	struct device *dev;
 
-	WARN_ON(!fimc_is_dev);
 	WARN_ON(!pdev);
 	WARN_ON(!pdev->dev.of_node);
 
+	/* The PDPs are linked ahead of the FIMC-IS core and may probe first. */
 	core = fimc_is_get_core();
-	if (!core) {
-		probe_err("core device is not yet probed");
+	if (!core)
 		return -EPROBE_DEFER;
-	}
 
 	dev = &pdev->dev;
 	dnode = dev->of_node;
