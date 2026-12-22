@@ -1085,6 +1085,16 @@
 			#clock-cells = <1>;
 		};
 
+		adc: adc@14230000 {
+			compatible = "samsung,exynos9810-adc";
+			reg = <0x14230000 0x100>;
+			interrupts = <GIC_SPI 8 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu_cmgp CLK_GOUT_BLK_CMGP_UID_ADC_CMGP_IPCLKPORT_PCLK_S0>;
+			clock-names = "adc";
+			#io-channel-cells = <1>;
+			status = "disabled";
+		};
+
 		/* USI wrapper of the PERIC0 USI03 block: hsi2c@104b0000 (SW_CONF at 0x1041101c) */
 		usi_peric0_3: usi@1041101c {
 			compatible = "samsung,exynos-usi-v2";
