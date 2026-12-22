@@ -748,6 +748,14 @@ static int exynos9810_ufs_init(struct ufs_hba *hba)
 	 */
 	hba->caps = 0;
 
+	/*
+	 * The PHY loses its state when isolated, so a link left in Hibern8
+	 * cannot be woken up again. Use the vendor levels: keep the link active
+	 * for runtime PM and turn it off over system suspend.
+	 */
+	hba->rpm_lvl = UFS_PM_LVL_2;
+	hba->spm_lvl = UFS_PM_LVL_5;
+
 	/* PHY isolation bypass and IO coherency */
 	exynos9810_ufs_phy_iso(ufs, true);
 	exynos9810_ufs_iocc(ufs);
@@ -1042,8 +1050,11 @@ static int exynos9810_ufs_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op,
 	if (status == PRE_CHANGE)
 		return 0;
 
-	if (!ufshcd_is_link_active(hba))
+	if (ufshcd_is_link_off(hba)) {
+		/* hold the device in reset until the next link startup */
+		hci_writel(ufs, 0, HCI_GPIO_OUT);
 		exynos9810_ufs_phy_iso(ufs, false);
+	}
 
 	return 0;
 }
