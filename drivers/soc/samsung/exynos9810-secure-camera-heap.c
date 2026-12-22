@@ -28,7 +28,6 @@
 #include <linux/cacheflush.h>
 #include <linux/dma-buf.h>
 #include <linux/dma-heap.h>
-#include <linux/dma-mapping.h>
 #include <linux/genalloc.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -127,6 +126,12 @@ static void sc_unprotect(struct sc_buffer *buf)
 	kfree(buf->prot);
 }
 
+/*
+ * A device reaches a protected buffer at its secure IOVA, which the secure world
+ * mapped when the buffer was protected, not through a mapping of ours. So hand
+ * that address out as the DMA address, as the 4.9 ion_iovmm_map() does. The page
+ * stays in the table for users that want the physical address (s5p-smem).
+ */
 static struct sg_table *sc_map_dma_buf(struct dma_buf_attachment *att,
 				       enum dma_data_direction dir)
 {
@@ -144,14 +149,8 @@ static struct sg_table *sc_map_dma_buf(struct dma_buf_attachment *att,
 		return ERR_PTR(ret);
 	}
 	sg_set_page(table->sgl, pfn_to_page(PHYS_PFN(buf->addr)), buf->len, 0);
-
-	/* no CPU view of this memory exists, so no cache maintenance either */
-	ret = dma_map_sgtable(att->dev, table, dir, DMA_ATTR_SKIP_CPU_SYNC);
-	if (ret) {
-		sg_free_table(table);
-		kfree(table);
-		return ERR_PTR(ret);
-	}
+	sg_dma_address(table->sgl) = buf->prot->dma_addr;
+	sg_dma_len(table->sgl) = buf->len;
 	return table;
 }
 
@@ -159,7 +158,6 @@ static void sc_unmap_dma_buf(struct dma_buf_attachment *att,
 			     struct sg_table *table,
 			     enum dma_data_direction dir)
 {
-	dma_unmap_sgtable(att->dev, table, dir, DMA_ATTR_SKIP_CPU_SYNC);
 	sg_free_table(table);
 	kfree(table);
 }
