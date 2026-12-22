@@ -63,6 +63,13 @@
 		label = "BCM4361 Bluetooth";
 		radio-type = "bluetooth";
 		shutdown-gpios = <&bt_ioexpander 7 GPIO_ACTIVE_HIGH>;
+		/*
+		 * BT_WAKE, not a reset: rfkill-gpio drives it together with
+		 * BT_REG_ON, which keeps the chip awake while the radio is on.
+		 */
+		reset-gpios = <&gpg2 0 GPIO_ACTIVE_HIGH>;
+		pinctrl-0 = <&bt_wake>;
+		pinctrl-names = "default";
 		default-blocked;
 	};
 
@@ -907,6 +914,13 @@
 };
 
 &pinctrl_peric0 {
+	bt_wake: bt-wake-pins {
+		samsung,pins = "gpg2-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-con-pdn = <EXYNOS_PIN_PDN_PREV>;
+	};
+
 	wlan_reg_on: wlan-reg-on-pins {
 		samsung,pins = "gpg0-5";
 		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
