@@ -91,6 +91,9 @@
 
 		interrupt-controller;
 		#interrupt-cells = <2>;
+		interrupt-parent = <&gic>;
+		interrupts = <GIC_SPI 446 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 447 IRQ_TYPE_LEVEL_HIGH>;
 	};
 
 	gpq0: gpq0-gpio-bank {
