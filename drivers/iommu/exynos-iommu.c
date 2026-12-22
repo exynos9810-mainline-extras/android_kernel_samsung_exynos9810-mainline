@@ -1499,9 +1499,23 @@ static int exynos_iommu_of_xlate(struct device *dev,
 	return 0;
 }
 
+static int exynos_iommu_def_domain_type(struct device *dev)
+{
+	/*
+	 * The audio firmware runs at fixed I/O addresses in a domain of its own
+	 * and maps its memory there by physical address, so what the DMA API
+	 * hands its driver has to be that address.
+	 */
+	if (of_device_is_compatible(dev->of_node, "samsung,abox"))
+		return IOMMU_DOMAIN_IDENTITY;
+
+	return 0;
+}
+
 static const struct iommu_ops exynos_iommu_ops = {
 	.identity_domain = &exynos_identity_domain,
 	.release_domain = &exynos_identity_domain,
+	.def_domain_type = exynos_iommu_def_domain_type,
 	.domain_alloc_paging = exynos_iommu_domain_alloc_paging,
 	.device_group = generic_device_group,
 	.probe_device = exynos_iommu_probe_device,
