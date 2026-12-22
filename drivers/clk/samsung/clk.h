@@ -279,6 +279,8 @@ struct samsung_pll_clock {
 	int			lock_offset;
 	enum samsung_pll_type	type;
 	const struct samsung_pll_rate_table *rate_table;
+	/* PLL1031X: PLL_CON3 relative to PLL_CON0, 0: the usual 0xc */
+	int			con3_delta;
 };
 
 #define __PLL(_typ, _id, _name, _pname, _flags, _lock, _con, _rtable)	\
@@ -296,6 +298,20 @@ struct samsung_pll_clock {
 #define PLL(_typ, _id, _name, _pname, _lock, _con, _rtable)	\
 	__PLL(_typ, _id, _name, _pname, CLK_GET_RATE_NOCACHE, _lock,	\
 	      _con, _rtable)
+
+/* a PLL1031X whose PLL_CON3 is not 0xc above its PLL_CON0 */
+#define PLL_1031X_CON3(_id, _name, _pname, _lock, _con, _con3, _rtable)	\
+	{								\
+		.id		= _id,					\
+		.type		= pll_1031x,				\
+		.name		= _name,				\
+		.parent_name	= _pname,				\
+		.flags		= CLK_GET_RATE_NOCACHE,			\
+		.con_offset	= _con,					\
+		.lock_offset	= _lock,				\
+		.rate_table	= _rtable,				\
+		.con3_delta	= (_con3) - (_con),			\
+	}
 
 struct samsung_cpu_clock {
 	unsigned int	id;
