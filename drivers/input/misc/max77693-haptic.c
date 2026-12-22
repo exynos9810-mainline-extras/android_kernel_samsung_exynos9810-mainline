@@ -16,6 +16,7 @@
 #include <linux/input.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
+#include <linux/property.h>
 #include <linux/pwm.h>
 #include <linux/slab.h>
 #include <linux/string_choices.h>
@@ -60,6 +61,7 @@ struct max77693_haptic {
 	bool suspend_state;
 	unsigned int magnitude;
 	unsigned int pwm_duty;
+	u32 max_duty_percent;
 	enum max77693_haptic_motor_type type;
 	enum max77693_haptic_pulse_mode mode;
 
@@ -244,7 +246,7 @@ static int max77693_haptic_play_effect(struct input_dev *dev, void *data,
 {
 	struct max77693_haptic *haptic = input_get_drvdata(dev);
 	struct pwm_args pargs;
-	u64 period_mag_multi;
+	u64 range, range_mag_multi;
 
 	haptic->magnitude = effect->u.rumble.strong_magnitude;
 	if (!haptic->magnitude)
@@ -253,11 +255,15 @@ static int max77693_haptic_play_effect(struct input_dev *dev, void *data,
 	/*
 	 * The magnitude comes from force-feedback interface.
 	 * The formula to convert magnitude to pwm_duty as follows:
-	 * - pwm_duty = (magnitude * pwm_period) / MAX_MAGNITUDE(0xFFFF)
+	 * - pwm_duty = (magnitude * range) / MAX_MAGNITUDE(0xFFFF)
+	 * The duty cycle programmed later is (pwm_period + pwm_duty) / 2, so
+	 * range is the whole period unless the motor's maximum is below 100%.
 	 */
 	pwm_get_args(haptic->pwm_dev, &pargs);
-	period_mag_multi = (u64)pargs.period * haptic->magnitude;
-	haptic->pwm_duty = (unsigned int)(period_mag_multi >>
+	range = div_u64(pargs.period * (2 * haptic->max_duty_percent - 100),
+			100);
+	range_mag_multi = range * haptic->magnitude;
+	haptic->pwm_duty = (unsigned int)(range_mag_multi >>
 						MAX_MAGNITUDE_SHIFT);
 
 	schedule_work(&haptic->work);
@@ -333,6 +339,13 @@ static int max77693_haptic_probe(struct platform_device *pdev)
 	}
 
 	INIT_WORK(&haptic->work, max77693_haptic_play_work);
+
+	haptic->max_duty_percent = 100;
+	device_property_read_u32(&pdev->dev, "maxim,max-duty-cycle-percent",
+				 &haptic->max_duty_percent);
+	if (haptic->max_duty_percent <= 50 || haptic->max_duty_percent > 100)
+		return dev_err_probe(&pdev->dev, -EINVAL,
+				     "invalid maximum duty cycle\n");
 
 	/* Get pwm and regulatot for haptic device */
 	haptic->pwm_dev = devm_pwm_get(&pdev->dev, NULL);
