@@ -140,13 +140,21 @@ static const struct samsung_cmu_info apm_cmu_info __initconst = {
 };
 
 /* ---- CMU_AUD (0x17c00000) ---------------------------------------- */
-#define CLKS_NR_AUD	(48 + 1)
+#define CLKS_NR_AUD	(49 + 1)
 
-static const struct samsung_pll_clock aud_pll_clks[] __initconst = {
-	PLL(pll_1031x, CLK_PLL_AUD, "pll_aud", "oscclk",
-	    0x0000, 0x0120, NULL),
+/* the two rates of the CAL: 24.576 MHz * 48 and 22.5792 MHz * 48; K is signed */
+static const struct samsung_pll_rate_table aud_pll_rates[] __initconst = {
+	{ .rate = 1179648040, .pdiv = 1, .mdiv = 45, .sdiv = 0, .kdiv = 24319 },
+	{ .rate = 1083801605, .pdiv = 1, .mdiv = 42, .sdiv = 0, .kdiv = -20665 },
+	{ /* sentinel */ }
 };
 
+static const struct samsung_pll_clock aud_pll_clks[] __initconst = {
+	PLL_1031X_CON3(CLK_PLL_AUD, "pll_aud", "oscclk",
+		       0x0000, 0x0120, 0x018c, aud_pll_rates),
+};
+
+PNAME(mux_pll_aud_p) = { "oscclk", "pll_aud" };
 PNAME(mux_clk_aud_uaif3_p) = { "div_clk_aud_uaif3", "clkio_aud_uaif3" };
 PNAME(mux_clk_aud_uaif2_p) = { "div_clk_aud_uaif2", "clkio_aud_uaif2" };
 PNAME(mux_clk_aud_uaif1_p) = { "div_clk_aud_uaif1", "clkio_aud_uaif1" };
@@ -163,11 +171,13 @@ static const struct samsung_mux_clock aud_mux_clks[] __initconst = {
 	MUX(CLK_MUX_CLK_AUD_CPU, "mux_clk_aud_cpu", mux_clk_aud_cpu_p, 0x1000, 0, 1),
 	MUX(CLK_MUX_HCHGEN_CLK_AUD_CPU, "mux_hchgen_clk_aud_cpu", mux_hchgen_clk_aud_cpu_p, 0x1014, 0, 5),
 	MUX(CLK_MUX_CLKCMU_AUD_CPU_USER, "mux_clkcmu_aud_cpu_user", mux_clkcmu_aud_cpu_user_p, 0x0100, 4, 1),
+	/* the output switch of PLL_AUD, bit 4 of its CON0 */
+	MUX(CLK_MUX_PLL_AUD, "mux_pll_aud", mux_pll_aud_p, 0x0120, 4, 1),
 };
 
 static const struct samsung_div_clock aud_div_clks[] __initconst = {
-	DIV(CLK_DIV_CLK_AUD_PLL, "div_clk_aud_pll", "pll_aud", 0x1820, 0, 4),
-	DIV(CLK_DIV_CLK_AUD_AUDIF, "div_clk_aud_audif", "pll_aud", 0x1800, 0, 9),
+	DIV(CLK_DIV_CLK_AUD_PLL, "div_clk_aud_pll", "mux_pll_aud", 0x1820, 0, 4),
+	DIV(CLK_DIV_CLK_AUD_AUDIF, "div_clk_aud_audif", "mux_pll_aud", 0x1800, 0, 9),
 	DIV(CLK_DIV_CLK_AUD_CPU_ATCLK, "div_clk_aud_cpu_atclk", "mux_hchgen_clk_aud_cpu", 0x1810, 0, 3),
 	DIV(CLK_DIV_CLK_AUD_CPU_PCLKDBG, "div_clk_aud_cpu_pclkdbg", "mux_hchgen_clk_aud_cpu", 0x1814, 0, 3),
 	DIV(CLK_DIV_CLK_AUD_DSIF, "div_clk_aud_dsif", "div_clk_aud_audif", 0x181c, 0, 5),
@@ -176,7 +186,7 @@ static const struct samsung_div_clock aud_div_clks[] __initconst = {
 	DIV(CLK_DIV_CLK_AUD_UAIF2, "div_clk_aud_uaif2", "div_clk_aud_audif", 0x182c, 0, 9),
 	DIV(CLK_DIV_CLK_AUD_UAIF3, "div_clk_aud_uaif3", "div_clk_aud_audif", 0x1830, 0, 9),
 	DIV(CLK_DIV_CLK_AUD_CPU_ACLK, "div_clk_aud_cpu_aclk", "mux_hchgen_clk_aud_cpu", 0x180c, 0, 3),
-	DIV(CLK_DIV_CLK_AUD_BUS, "div_clk_aud_bus", "pll_aud", 0x1804, 0, 3),
+	DIV(CLK_DIV_CLK_AUD_BUS, "div_clk_aud_bus", "mux_pll_aud", 0x1804, 0, 3),
 	DIV(CLK_DIV_CLK_AUD_BUSP, "div_clk_aud_busp", "div_clk_aud_bus", 0x1808, 0, 2),
 	DIV(CLK_DIV_CLK_AUD_DMIC, "div_clk_aud_dmic", "div_clk_aud_dsif", 0x1818, 0, 2),
 };
