@@ -119,6 +119,33 @@ config EXYNOS9810_DECON_TAKEOVER
 	  framebuffer reaches the command mode panel. Temporary, until the DRM
 	  driver for DECON/DPP/DSIM exists.
 
+config EXYNOS9810_SRPMB
+	bool "Exynos 9810 secure RPMB proxy for the TEE"
+	depends on ARM64 && ARCH_EXYNOS && SCSI_UFSHCD
+	default ARCH_EXYNOS && ARM64
+	help
+	  Executes RPMB requests issued by the secure world (Trustonic TEE,
+	  LDFW) against the UFS RPMB well-known LU. Required for the TEE to
+	  authorize trustlets.
+
+config EXYNOS9810_SECMEM
+	bool "Exynos 9810 secure memory helper (/dev/s5p-smem)"
+	depends on ARM64 && ARCH_EXYNOS
+	default ARCH_EXYNOS && ARM64
+	help
+	  Provides /dev/s5p-smem, which Samsung's secure-world client
+	  libraries (iris, DRM) use to turn a dma-buf fd into the physical
+	  address a trustlet needs.
+
+config EXYNOS9810_SECURE_CAMERA_HEAP
+	bool "Exynos 9810 secure camera carve-out heap"
+	depends on ARM64 && ARCH_EXYNOS && DMABUF_HEAPS
+	default ARCH_EXYNOS && ARM64 && DMABUF_HEAPS
+	help
+	  Exposes the TZASC-protected secure camera carve-out as the
+	  "secure_camera-secure" dma-buf heap. The camera HAL allocates the iris
+	  sensor's buffers there; the iris trustlet reads them.
+
 config EXYNOS9810_EL3_MON
 	bool "Exynos 9810 secure monitor exception reporting"
 	depends on ARM64 && ARCH_EXYNOS
