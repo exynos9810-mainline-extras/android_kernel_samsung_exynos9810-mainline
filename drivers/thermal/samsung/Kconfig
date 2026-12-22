@@ -10,3 +10,13 @@ config EXYNOS_THERMAL
 	  the TMU, reports temperature and handles cooling action if defined.
 	  This driver uses the Exynos core thermal APIs and TMU configuration
 	  data from the supported SoCs.
+
+config EXYNOS9810_ACPM_TMU
+	bool "Exynos 9810 thermal sensors via the ACPM firmware"
+	depends on EXYNOS9810_ACPM && THERMAL_OF
+	default EXYNOS9810_ACPM
+	help
+	  Reads the BIG, LITTLE, G3D and ISP temperatures from the APM firmware
+	  over the ACPM TMU channel and registers them as thermal zones, so the
+	  thermal framework can throttle through cpufreq and power off at the
+	  critical trip. The sensors themselves are managed by the firmware.
