@@ -955,6 +955,16 @@
 			interrupts = <GIC_SPI 396 IRQ_TYPE_LEVEL_HIGH>;
 		};
 
+		pwm: pwm@10510000 {
+			compatible = "samsung,exynos9810-pwm",
+				     "samsung,exynos4210-pwm";
+			reg = <0x10510000 0x1000>;
+			clocks = <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_PWM_IPCLKPORT_I_PCLK_S0>;
+			clock-names = "timers";
+			#pwm-cells = <3>;
+			status = "disabled";
+		};
+
 		pinctrl_peric1: pinctrl@10830000 {
 			compatible = "samsung,exynos9810-pinctrl";
 			reg = <0x10830000 0x1000>;
