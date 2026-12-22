@@ -596,6 +596,15 @@ config PKVM_IOMMU_TEMPLATE
 
 	  Say N here unless you know what you are doing.
 
+config FINGERPRINT_EGIS_ET510
+	tristate "Egis ET510 fingerprint sensor on a secure SPI bus"
+	depends on OF && HAVE_ARM_SMCCC && CPU_FREQ
+	help
+	  Support for the Egis ET510 fingerprint sensor of Samsung phones
+	  where a trusted application owns the SPI bus. The driver powers
+	  the sensor, runs the bus clocks and reports the data ready
+	  interrupt to the fingerprint HAL through /dev/esfp0.
+
 config BCM477X_GNSS
 	tristate "Broadcom BCM477x GNSS receiver on SPI"
 	depends on SPI && GPIOLIB
