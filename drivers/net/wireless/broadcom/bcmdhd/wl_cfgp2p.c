@@ -66,21 +66,23 @@ static s32 wl_cfgp2p_cancel_listen(struct bcm_cfg80211 *cfg, struct net_device *
 
 #if defined(WL_ENABLE_P2P_IF)
 static netdev_tx_t wl_cfgp2p_start_xmit(struct sk_buff *skb, struct net_device *ndev);
-static int wl_cfgp2p_do_ioctl(struct net_device *net, struct ifreq *ifr, int cmd);
+static int wl_cfgp2p_do_ioctl(struct net_device *net, struct ifreq *ifr,
+	void __user *data, int cmd);
 static int wl_cfgp2p_if_open(struct net_device *net);
 static int wl_cfgp2p_if_stop(struct net_device *net);
 
 static const struct net_device_ops wl_cfgp2p_if_ops = {
 	.ndo_open       = wl_cfgp2p_if_open,
 	.ndo_stop       = wl_cfgp2p_if_stop,
-	.ndo_do_ioctl   = wl_cfgp2p_do_ioctl,
+	.ndo_siocdevprivate = wl_cfgp2p_do_ioctl,
 	.ndo_start_xmit = wl_cfgp2p_start_xmit,
 };
 #endif /* WL_ENABLE_P2P_IF */
 
 #if defined(WL_NEWCFG_PRIVCMD_SUPPORT)
 static netdev_tx_t wl_cfgp2p_start_xmit(struct sk_buff *skb, struct net_device *ndev);
-static int wl_cfgp2p_do_ioctl(struct net_device *net, struct ifreq *ifr, int cmd);
+static int wl_cfgp2p_do_ioctl(struct net_device *net, struct ifreq *ifr,
+	void __user *data, int cmd);
 
 static int wl_cfgp2p_if_dummy(struct net_device *net)
 {
@@ -90,7 +92,7 @@ static int wl_cfgp2p_if_dummy(struct net_device *net)
 static const struct net_device_ops wl_cfgp2p_if_ops = {
 	.ndo_open       = wl_cfgp2p_if_dummy,
 	.ndo_stop       = wl_cfgp2p_if_dummy,
-	.ndo_do_ioctl   = wl_cfgp2p_do_ioctl,
+	.ndo_siocdevprivate = wl_cfgp2p_do_ioctl,
 	.ndo_start_xmit = wl_cfgp2p_start_xmit,
 };
 #endif /* WL_NEWCFG_PRIVCMD_SUPPORT */
@@ -2576,7 +2578,8 @@ static netdev_tx_t wl_cfgp2p_start_xmit(struct sk_buff *skb, struct net_device *
 	return 0;
 }
 
-static int wl_cfgp2p_do_ioctl(struct net_device *net, struct ifreq *ifr, int cmd)
+static int wl_cfgp2p_do_ioctl(struct net_device *net, struct ifreq *ifr,
+	void __user *data, int cmd)
 {
 	int ret = 0;
 	struct bcm_cfg80211 *cfg = *(struct bcm_cfg80211 **)netdev_priv(net);
@@ -2586,6 +2589,7 @@ static int wl_cfgp2p_do_ioctl(struct net_device *net, struct ifreq *ifr, int cmd
 	 * not Handle any IOCTL cmds on p2p0 other than ANDROID PRIVATE CMDs.
 	 * For Android PRIV CMD handling map it to primary I/F
 	 */
+	ifr->ifr_data = data;
 	if (cmd == SIOCDEVPRIVATE+1) {
 
 		ret = wl_android_priv_cmd(ndev, ifr);

@@ -7702,15 +7702,26 @@ dhd_remove_if(dhd_pub_t *dhdpub, int ifidx, bool need_rtnl_lock)
 	return BCME_OK;
 }
 
+/* private ioctls only reach a driver through ndo_siocdevprivate */
+static int
+dhd_siocdevprivate(struct net_device *net, struct ifreq *ifr, void __user *data, int cmd)
+{
+	ifr->ifr_data = data;
+#ifdef DHD_PCIE_NATIVE_RUNTIMEPM
+	return dhd_ioctl_entry_wrapper(net, ifr, cmd);
+#else
+	return dhd_ioctl_entry(net, ifr, cmd);
+#endif /* DHD_PCIE_NATIVE_RUNTIMEPM */
+}
+
 static struct net_device_ops dhd_ops_pri = {
 	.ndo_open = dhd_pri_open,
 	.ndo_stop = dhd_pri_stop,
 	.ndo_get_stats = dhd_get_stats,
+	.ndo_siocdevprivate = dhd_siocdevprivate,
 #ifdef DHD_PCIE_NATIVE_RUNTIMEPM
-	.ndo_do_ioctl = dhd_ioctl_entry_wrapper,
 	.ndo_start_xmit = dhd_start_xmit_wrapper,
 #else
-	.ndo_do_ioctl = dhd_ioctl_entry,
 	.ndo_start_xmit = dhd_start_xmit,
 #endif /* DHD_PCIE_NATIVE_RUNTIMEPM */
 	.ndo_set_mac_address = dhd_set_mac_address,
@@ -7730,11 +7741,10 @@ static struct net_device_ops dhd_ops_virt = {
 	.ndo_stop = dhd_static_if_stop,
 #endif
 	.ndo_get_stats = dhd_get_stats,
+	.ndo_siocdevprivate = dhd_siocdevprivate,
 #ifdef DHD_PCIE_NATIVE_RUNTIMEPM
-	.ndo_do_ioctl = dhd_ioctl_entry_wrapper,
 	.ndo_start_xmit = dhd_start_xmit_wrapper,
 #else
-	.ndo_do_ioctl = dhd_ioctl_entry,
 	.ndo_start_xmit = dhd_start_xmit,
 #endif /* DHD_PCIE_NATIVE_RUNTIMEPM */
 	.ndo_set_mac_address = dhd_set_mac_address,
