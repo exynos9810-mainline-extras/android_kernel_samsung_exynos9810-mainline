@@ -108,6 +108,7 @@
 #define CLK_GOUT_BLK_AUD_UID_XIU_P_AUD_IPCLKPORT_ACLK                                    46
 #define CLK_GOUT_BLK_AUD_UID_AD_APB_SYSMMU_AUD_IPCLKPORT_PCLKS                           47
 #define CLK_GOUT_BLK_AUD_UID_AXI2APB_AUD_IPCLKPORT_ACLK                                  48
+#define CLK_MUX_PLL_AUD                                                                  49
 
 /* CMU_BUS1 */
 #define CLK_MUX_CLKCMU_BUS1_BUS_USER                                                     1
