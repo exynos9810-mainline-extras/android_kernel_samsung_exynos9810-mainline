@@ -289,11 +289,6 @@ struct zerocopy_adaptor {
 	spinlock_t lock;
 
 	/*
-	Spin-lock for kfifo
-	*/
-	spinlock_t lock_kfifo;
-
-	/*
 	SBD ring buffer that matches this zerocopy_adaptor
 	*/
 	struct sbd_ring_buffer *rb;
@@ -309,11 +304,6 @@ struct zerocopy_adaptor {
 	u16 *rp;
 	u16 *wp;
 	u16 len;
-
-	/*
-	Pointer to kfifo for saving dma_addr
-	*/
-	struct kfifo fifo;
 
 	/*
 	Timer for when buffer pool is full
