@@ -304,11 +304,8 @@ static u64 recv_offset_from_zerocopy_adaptor(struct zerocopy_adaptor *zdptr)
 static u8* data_offset_to_buffer(u64 offset, struct sbd_ring_buffer *rb)
 {
 	struct sbd_link_device *sl = rb->sl;
-	struct device *dev = sl->ld->dev;
 	u8* v_zmb = shm_get_zmb_region();
 	unsigned int zmb_size = shm_get_zmb_size();
-	struct zerocopy_adaptor *zdptr = rb->zdptr;
-	dma_addr_t dma_addr;
 	int buf_offset;
 	u8* buf = NULL;
 
@@ -323,17 +320,6 @@ static u8* data_offset_to_buffer(u64 offset, struct sbd_ring_buffer *rb)
 		mif_err("unexpected offset : %lx\n", (long unsigned int)offset);
 		return NULL;
 	}
-
-	if (kfifo_out_spinlocked(&zdptr->fifo, &dma_addr, sizeof(dma_addr),
-				&zdptr->lock_kfifo) != sizeof(dma_addr)) {
-		mif_err("ERR! kfifo_out fails\n");
-		mif_err("kfifo_len:%d\n", kfifo_len(&zdptr->fifo));
-		mif_err("kfifo_is_empty:%d\n", kfifo_is_empty(&zdptr->fifo));
-		mif_err("kfifo_is_full:%d\n", kfifo_is_full(&zdptr->fifo));
-		mif_err("kfifo_avail:%d\n", kfifo_avail(&zdptr->fifo));
-		return NULL;
-	}
-	dma_unmap_single(dev, dma_addr, MIF_BUFF_DEFAULT_CELL_SIZE, DMA_FROM_DEVICE);
 
 	return buf;
 }
@@ -764,26 +750,6 @@ static int setup_zerocopy_adaptor(struct sbd_ipc_device *ipc_dev)
 	if (smapper_active(sl)) {
 		mif_info("Smapper is activated\n");
 		return smapper_init(zdptr);
-	}
-
-	spin_lock_init(&zdptr->lock_kfifo);
-	if (kfifo_initialized(&zdptr->fifo)) {
-		struct sbd_link_device *sl = rb->sl;
-		struct device *dev = sl->ld->dev;
-		dma_addr_t dma_addr;
-
-		while (kfifo_out_spinlocked(&zdptr->fifo, &dma_addr, sizeof(dma_addr),
-						&zdptr->lock_kfifo) == sizeof(dma_addr)) {
-			dma_unmap_single(dev, dma_addr, MIF_BUFF_DEFAULT_CELL_SIZE,
-									DMA_FROM_DEVICE);
-		}
-
-		kfifo_free(&zdptr->fifo);
-	}
-
-	if (kfifo_alloc(&zdptr->fifo, zdptr->len * sizeof(dma_addr_t), GFP_KERNEL)) {
-		mif_err("kfifo alloc fail\n");
-		return -ENOMEM;
 	}
 
 	hrtimer_setup(&zdptr->datalloc_timer, datalloc_timer_func,
@@ -1297,9 +1263,6 @@ struct sk_buff *sbd_pio_rx_zerocopy_adaptor(struct sbd_ring_buffer *rb, int use_
 static u64 buffer_to_data_offset(u8* buf, struct sbd_ring_buffer *rb)
 {
 	struct sbd_link_device *sl = rb->sl;
-	struct device *dev = sl->ld->dev;
-	struct zerocopy_adaptor *zdptr = rb->zdptr;
-	dma_addr_t dma_addr;
 	u8* v_zmb = shm_get_zmb_region();
 	unsigned int zmb_size = shm_get_zmb_size();
 	u8* data;
@@ -1313,9 +1276,6 @@ static u64 buffer_to_data_offset(u8* buf, struct sbd_ring_buffer *rb)
 		mif_err("unexpected buff address : %lx\n", (unsigned long int)virt_to_phys(buf));
 		return -EINVAL;
 	}
-
-	dma_addr = dma_map_single(dev, buf, MIF_BUFF_DEFAULT_CELL_SIZE, DMA_FROM_DEVICE);
-	kfifo_in_spinlocked(&zdptr->fifo, &dma_addr, sizeof(dma_addr), &zdptr->lock_kfifo);
 
 	return offset;
 }
