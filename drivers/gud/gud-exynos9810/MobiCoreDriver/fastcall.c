@@ -18,6 +18,7 @@
 #include <linux/cpu.h>
 #include <linux/moduleparam.h>
 #include <linux/debugfs.h>
+#include <linux/delay.h>
 #include <linux/sched.h>	/* local_clock */
 #include <linux/version.h>
 #if KERNEL_VERSION(4, 11, 0) <= LINUX_VERSION_CODE
@@ -42,15 +43,12 @@
 #endif
 
 /* ExySp: Lock for core switch processing */
-#ifdef CONFIG_SECURE_OS_BOOSTER_API
-struct mutex core_switch_lock;
-uint8_t core_status = 0xFF;
-static int disable_local_timer;
-int mc_timer(void);
-void mc_set_schedule_policy(int core);
-int __mc_switch_core(int cpu);
+#ifdef CONFIG_SECURE_OS_CONTROL
+static DEFINE_MUTEX(core_switch_lock);
+static uint8_t core_status = 0xFF;
+static int __mc_switch_core(int cpu);
 
-struct mutex core_switch_ctrl_lock;
+static DEFINE_MUTEX(core_switch_ctrl_lock);
 #endif
 
 struct fastcall_work {
@@ -241,24 +239,42 @@ static inline int _smc(union mc_fc_generic *mc_fc_generic)
 
 #ifdef TBASE_CORE_SWITCHER
 static int active_cpu;
-#ifdef CONFIG_SECURE_OS_BOOSTER_API
+#ifdef CONFIG_SECURE_OS_CONTROL
 static int swap_ref;
-#endif
-#ifdef CONFIG_SECURE_OS_BOOSTER_API
-/* ExySp: for sos performance */
-void mc_set_schedule_policy(int core)
-{
-	if (core == DEFAULT_BIG_CORE)
-		disable_local_timer = 1;
-	else
-		disable_local_timer = 0;
-
-	return;
-}
 #endif
 
 #ifdef MC_FASTCALL_WORKER_THREAD
-#ifdef CONFIG_SECURE_OS_BOOSTER_API
+/* Serializes the SMCs with a core switch that does not go through the worker */
+static DEFINE_MUTEX(fastcall_lock);
+static cpumask_t mc_exec_core_switch(union mc_fc_generic *mc_fc_generic);
+
+/*
+ * Move the SWd away from a CPU that goes offline. The swap has to be issued
+ * from the CPU that runs the SWd, and the scheduler has already pushed the
+ * worker thread off a dying one: do it here, in its hotplug thread.
+ */
+static int mc_switch_core_dying(int cpu)
+{
+	union mc_fc_swich_core fc_switch_core;
+	cpumask_t new_msk;
+	int ret;
+
+	memset(&fc_switch_core, 0, sizeof(fc_switch_core));
+	fc_switch_core.as_in.cmd = MC_FC_SWAP_CPU;
+	fc_switch_core.as_in.core_id = cpu;
+
+	mutex_lock(&fastcall_lock);
+	mc_clock_enable();
+	new_msk = mc_exec_core_switch(&fc_switch_core.as_generic);
+	mc_clock_disable();
+	set_cpus_allowed_ptr(fastcall_thread, &new_msk);
+	ret = active_cpu == cpu ? 0 : -EIO;
+	mutex_unlock(&fastcall_lock);
+
+	return ret;
+}
+
+#ifdef CONFIG_SECURE_OS_CONTROL
 /* ExySp: for sos performance */
 static int mc_cpu_offline(int cpu)
 {
@@ -278,8 +294,9 @@ static int mc_cpu_offline(int cpu)
 		if (cpu != i) {
 			mc_dev_devel("CPU %d is dying, switching to %d",
 				     cpu, i);
-			mc_set_schedule_policy(DEFAULT_LITTLE_CORE);
-			ret = __mc_switch_core(i);
+			ret = mc_switch_core_dying(i);
+			if (ret)
+				core_status |= (0x1 << cpu);
 			break;
 		}
 
@@ -289,7 +306,7 @@ static int mc_cpu_offline(int cpu)
 	return ret;
 }
 
-void mc_cpu_online(int cpu)
+static void mc_cpu_online(int cpu)
 {
 	mutex_lock(&core_switch_lock);
 	core_status |= (0x1 << cpu);
@@ -313,7 +330,7 @@ static int mc_cpu_offline(int cpu)
 		if (cpu != i) {
 			mc_dev_info("CPU %d is dying, switching to %d",
 				    cpu, i);
-			return mc_switch_core(i);
+			return mc_switch_core_dying(i);
 		}
 
 		mc_dev_devel("Skipping CPU %d", cpu);
@@ -330,7 +347,7 @@ static int mobicore_cpu_callback(struct notifier_block *nfb,
 	int cpu = (int)(uintptr_t)hcpu;
 
 	switch (action) {
-#ifdef CONFIG_SECURE_OS_BOOSTER_API
+#ifdef CONFIG_SECURE_OS_CONTROL
 /* ExySp: for sos performance */
 	case CPU_ONLINE:
 	case CPU_ONLINE_FROZEN:
@@ -361,6 +378,16 @@ static int nq_cpu_down_prep(unsigned int cpu)
 	mc_dev_info("CPU #%d is going to die", cpu);
 	return mc_cpu_offline(cpu);
 }
+
+#ifdef CONFIG_SECURE_OS_CONTROL
+static int nq_cpu_online(unsigned int cpu)
+{
+	mc_cpu_online(cpu);
+	return 0;
+}
+#else
+#define nq_cpu_online NULL
+#endif
 #endif
 #endif /* MC_FASTCALL_WORKER_THREAD */
 
@@ -453,10 +480,12 @@ static void fastcall_work_func(struct work_struct *work)
 	struct fastcall_work *fc_work =
 		container_of(work, struct fastcall_work, work);
 	union mc_fc_generic *mc_fc_generic = fc_work->data;
-/* ExySp: for sos performance */
-#if defined(CONFIG_SECURE_OS_BOOSTER_API) && defined(CONFIG_SECURE_OS_SUPPORT_MCT_DISABLE)
-	int irq_check_cnt = 0;
-	struct irq_desc *desc = irq_to_desc(MC_INTR_LOCAL_TIMER);
+#ifdef MC_FASTCALL_WORKER_THREAD
+	cpumask_t new_msk;
+	bool swapped = false;
+#ifdef TBASE_CORE_SWITCHER
+	int tries = 1000;
+#endif
 #endif
 
 	if (!mc_fc_generic)
@@ -467,45 +496,48 @@ static void fastcall_work_func(struct work_struct *work)
 	 * The SWd runs on exactly one core (CPU0 until a core swap) and refuses
 	 * fastcalls issued from any other. Newer kernels reset a kthread's
 	 * affinity when it first runs, so a pin set at creation is lost:
-	 * enforce it here, from the thread itself, before every SMC.
+	 * enforce it here, from the thread itself, before every SMC. While that
+	 * core is going offline the thread cannot run there: wait for the
+	 * hotplug callback to move the SWd.
 	 */
-	if (!cpumask_equal(current->cpus_ptr, cpumask_of(active_cpu)))
-		set_cpus_allowed_ptr(current, cpumask_of(active_cpu));
+	for (;;) {
+		mutex_lock(&fastcall_lock);
+		if (!cpumask_equal(current->cpus_ptr, cpumask_of(active_cpu)))
+			set_cpus_allowed_ptr(current, cpumask_of(active_cpu));
+		migrate_disable();
+		if (raw_smp_processor_id() == active_cpu || !--tries)
+			break;
+		migrate_enable();
+		mutex_unlock(&fastcall_lock);
+		usleep_range(500, 1000);
+	}
 #endif
 
 	mc_clock_enable();
 
 	if (mc_fc_generic->as_in.cmd == MC_FC_SWAP_CPU) {
 #ifdef MC_FASTCALL_WORKER_THREAD
-		cpumask_t new_msk = mc_exec_core_switch(mc_fc_generic);
-
-		nq_set_cpus_allowed(fastcall_thread, new_msk);
+		new_msk = mc_exec_core_switch(mc_fc_generic);
+		swapped = true;
 #else
 		mc_exec_core_switch(mc_fc_generic);
 #endif
 	} else {
-		/* ExySp: for sos performance */
-#ifdef CONFIG_SECURE_OS_BOOSTER_API
-		if (active_cpu == DEFAULT_BIG_CORE && disable_local_timer) {
-#ifdef CONFIG_SECURE_OS_SUPPORT_MCT_DISABLE
-			irq_check_cnt++;
-			disable_irq(MC_INTR_LOCAL_TIMER);
-#endif
-			mc_timer();
-		}
-#endif
 		_smc(mc_fc_generic);
-
-	/* ExySp: for sos performance */
-#if defined(CONFIG_SECURE_OS_BOOSTER_API) && defined(CONFIG_SECURE_OS_SUPPORT_MCT_DISABLE)
-		if (irq_check_cnt) {
-			if (desc->depth != 0)
-				enable_irq(MC_INTR_LOCAL_TIMER);
-		}
-#endif
 	}
 
 	mc_clock_disable();
+
+#ifdef MC_FASTCALL_WORKER_THREAD
+#ifdef TBASE_CORE_SWITCHER
+	migrate_enable();
+#endif
+	if (swapped)
+		nq_set_cpus_allowed(fastcall_thread, new_msk);
+#ifdef TBASE_CORE_SWITCHER
+	mutex_unlock(&fastcall_lock);
+#endif
+#endif
 }
 
 static bool mc_fastcall(void *data)
@@ -574,7 +606,7 @@ int mc_fastcall_init(void)
 #else
 	ret = cpuhp_setup_state_nocalls(CPUHP_AP_ONLINE_DYN,
 					"tee/trustonic:online",
-					NULL, nq_cpu_down_prep);
+					nq_cpu_online, nq_cpu_down_prep);
 	if (ret >= 0) {
 		tee_cpuhp_state = ret;
 		ret = 0;
@@ -590,12 +622,6 @@ int mc_fastcall_init(void)
 			    &mc_debug_coreswitch_ops);
 #endif
 #endif /* MC_FASTCALL_WORKER_THREAD */
-
-	/* ExySp: init lock for core switch processing */
-#ifdef CONFIG_SECURE_OS_BOOSTER_API
-	mutex_init(&core_switch_ctrl_lock);
-	mutex_init(&core_switch_lock);
-#endif
 
 	return 0;
 }
@@ -796,8 +822,8 @@ int mc_active_core(void)
 }
 
 /* ExySp: for sos performance */
-#ifdef CONFIG_SECURE_OS_BOOSTER_API
-int __mc_switch_core(int cpu)
+#ifdef CONFIG_SECURE_OS_CONTROL
+static int __mc_switch_core(int cpu)
 #else
 int mc_switch_core(int cpu)
 #endif
@@ -830,7 +856,7 @@ int mc_switch_core(int cpu)
 }
 
 /* ExySp: for sos performance */
-#ifdef CONFIG_SECURE_OS_BOOSTER_API
+#ifdef CONFIG_SECURE_OS_CONTROL
 int mc_switch_core(int cpu)
 {
        int ret;
