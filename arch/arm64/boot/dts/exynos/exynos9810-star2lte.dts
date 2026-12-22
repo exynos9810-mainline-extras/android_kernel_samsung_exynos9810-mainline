@@ -913,6 +913,7 @@
 		avdd-supply = <&tsp_avdd>;
 		sec,max_coords = <4096 4096>;
 		sec,firmware_name = "tsp_sec/y761_star2.fw";
+		sec,pressure-home-key;
 	};
 };
 
