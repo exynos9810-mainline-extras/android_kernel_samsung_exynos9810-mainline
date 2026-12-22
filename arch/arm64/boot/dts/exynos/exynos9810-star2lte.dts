@@ -1103,3 +1103,50 @@
 		};
 	};
 };
+
+&usi_peric1_8 {
+	status = "okay";
+};
+
+&hsi2c_peric1_8 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&hsi2c_peric1_8_bus>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	nfc@27 {
+		compatible = "samsung,s3nrn82-hal";
+		reg = <0x27>;
+		irq-gpios = <&gpa1 2 GPIO_ACTIVE_HIGH>;
+		clock-request-gpios = <&gpa2 6 GPIO_ACTIVE_HIGH>;
+		/* high holds the chip powered down */
+		enable-gpios = <&bt_ioexpander 11 GPIO_ACTIVE_LOW>;
+		firmware-gpios = <&bt_ioexpander 9 GPIO_ACTIVE_HIGH>;
+		clocks = <&pmu_system_controller 0>;
+		pvdd-supply = <&vdd_nfc_1p8>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&nfc_irq &nfc_clk_req>;
+	};
+};
+
+&pinctrl_peric1 {
+	hsi2c_peric1_8_bus: hsi2c-peric1-8-bus-pins {
+		samsung,pins = "gpp5-0", "gpp5-1";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+&pinctrl_alive {
+	nfc_irq: nfc-irq-pins {
+		samsung,pins = "gpa1-2";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+	};
+
+	nfc_clk_req: nfc-clk-req-pins {
+		samsung,pins = "gpa2-6";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+	};
+};
