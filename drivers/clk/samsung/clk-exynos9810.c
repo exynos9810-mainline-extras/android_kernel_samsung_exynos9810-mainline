@@ -2224,7 +2224,7 @@ static const struct samsung_gate_clock peric0_gate_clks[] __initconst = {
 	GATE(CLK_GOUT_BLK_PERIC0_UID_UART_DBG_IPCLKPORT_IPCLK, "gout_blk_peric0_uid_uart_dbg_ipclkport_ipclk", "div_clk_peric0_uart_dbg",
 	     0x209c, 21, CLK_IGNORE_UNUSED, 0),
 	GATE(CLK_GOUT_BLK_PERIC0_UID_USI00_USI_IPCLKPORT_IPCLK, "gout_blk_peric0_uid_usi00_usi_ipclkport_ipclk", "div_clk_peric0_usi00_usi",
-	     0x20ac, 21, CLK_IGNORE_UNUSED, 0),
+	     0x20ac, 21, CLK_IGNORE_UNUSED | CLK_SET_RATE_PARENT, 0),
 	GATE(CLK_GOUT_BLK_PERIC0_UID_USI01_I2C_IPCLKPORT_IPCLK, "gout_blk_peric0_uid_usi01_i2c_ipclkport_ipclk", "div_clk_peric0_usi_i2c",
 	     0x20b4, 21, CLK_IGNORE_UNUSED, 0),
 	GATE(CLK_GOUT_BLK_PERIC0_UID_USI01_USI_IPCLKPORT_IPCLK, "gout_blk_peric0_uid_usi01_usi_ipclkport_ipclk", "div_clk_peric0_usi01_usi",
