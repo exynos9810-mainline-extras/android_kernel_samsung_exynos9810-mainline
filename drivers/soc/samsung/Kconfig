@@ -119,6 +119,25 @@ config EXYNOS9810_DECON_TAKEOVER
 	  framebuffer reaches the command mode panel. Temporary, until the DRM
 	  driver for DECON/DPP/DSIM exists.
 
+config EXYNOS9810_EL3_MON
+	bool "Exynos 9810 secure monitor exception reporting"
+	depends on ARM64 && ARCH_EXYNOS
+	default y if EXYNOS9810_SECMEM
+	help
+	  Registers the kernel's exception handler and debug memory with the
+	  EL3 monitor and reports the lock-up reason the monitor recorded
+	  before the last reset. Without it, a fault inside a firmware
+	  service such as the secure camera hangs the whole SoC silently.
+
+config EXYNOS9810_SECLOG
+	bool "Mirror printk into Samsung's log ring (Galaxy S9 bring-up)"
+	depends on ARM64 && ARCH_EXYNOS
+	help
+	  Writes the kernel log into the debug-snapshot text ring at
+	  0xfda10000 that S-Boot and the vendor 4.9 kernel share, so a 7.3
+	  boot that fails early can be read back as /proc/last_kmsg from a
+	  4.9 recovery. Only for the Galaxy S9 (star2lte) during bring-up.
+
 config EXYNOS9810_FLAT_SOC
 	bool "Register Exynos9810 soc children directly under /sys/devices/platform"
 	depends on ARM64 && ARCH_EXYNOS
