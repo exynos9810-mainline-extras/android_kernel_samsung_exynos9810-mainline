@@ -2155,7 +2155,8 @@ static const struct samsung_div_clock peric0_div_clks[] __initconst = {
 static const struct samsung_gate_clock peric0_gate_clks[] __initconst = {
 	GATE(CLK_GOUT_BLK_PERIC0_UID_GPIO_PERIC0_IPCLKPORT_PCLK, "gout_blk_peric0_uid_gpio_peric0_ipclkport_pclk", "mux_clkcmu_peric0_bus_user",
 	     0x203c, 21, CLK_IGNORE_UNUSED, 0),
-	GATE(CLK_GOUT_BLK_PERIC0_UID_PWM_IPCLKPORT_I_PCLK_S0, "gout_blk_peric0_uid_pwm_ipclkport_i_pclk_s0", "mux_clkcmu_peric0_bus_user",
+	/* The PWM timers count the 26 MHz oscillator, not the bus clock. */
+	GATE(CLK_GOUT_BLK_PERIC0_UID_PWM_IPCLKPORT_I_PCLK_S0, "gout_blk_peric0_uid_pwm_ipclkport_i_pclk_s0", "oscclk",
 	     0x2044, 21, CLK_IGNORE_UNUSED, 0),
 	GATE(CLK_GOUT_BLK_PERIC0_UID_SYSREG_PERIC0_IPCLKPORT_PCLK, "gout_blk_peric0_uid_sysreg_peric0_ipclkport_pclk", "mux_clkcmu_peric0_bus_user",
 	     0x2098, 21, CLK_IGNORE_UNUSED, 0),
