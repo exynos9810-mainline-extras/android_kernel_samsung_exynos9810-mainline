@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-2.0
+menu "Trustonic Kinibi TEE (Exynos 9810)"
+
+config TRUSTONIC_TEE
+	bool "Trustonic Kinibi TEE driver (Exynos 9810)"
+	depends on ARM64 && ARCH_EXYNOS
+	help
+	  Non-secure world driver for the Trustonic Kinibi secure OS that the
+	  Samsung bootloader loads on the Exynos 9810. It provides /dev/mobicore
+	  and /dev/mobicore-user, which the mcDriverDaemon (mobicore service)
+	  and the keymaster/gatekeeper/DRM trustlets use. Required for
+	  hardware-backed keys, i.e. file-based encryption on Galaxy S9.
+
+config TRUSTONIC_TEE_LPAE
+	def_bool y
+	depends on TRUSTONIC_TEE
+
+config TRUSTONIC_TEE_DEBUG
+	bool "Trustonic TEE driver debug messages"
+	depends on TRUSTONIC_TEE
+	help
+	  Enable verbose (devel level) messages from the Trustonic driver.
+
+config SECURE_OS_CONTROL
+	bool "Secure OS control"
+	depends on TRUSTONIC_TEE
+	help
+	  Enable the secure OS control sysfs files in
+	  /sys/devices/system/sec_os_ctrl. They show the core that runs the
+	  secure OS, and move it to a big core for work that needs the speed,
+	  such as iris recognition.
+
+endmenu
