@@ -10,7 +10,8 @@
  *
  * On panels with a pressure sensor under the display, the controller's gesture
  * firmware ("sponge") detects a hard press on the home button area. It is
- * reported as KEY_HOMEPAGE.
+ * reported as KEY_HOMEPAGE. As a wakeup source the controller stays in its low
+ * power mode across system suspend and only watches for that press.
  *
  * Event stream: command 0x60 reads one 8 byte event, 0x61 the remaining ones (the count is
  * in the last byte of the first event).
@@ -33,6 +34,7 @@
 #define SEC_TS_CMD_SET_TOUCHFUNCTION	0x30
 #define SEC_TS_READ_ID			0x52
 #define SEC_TS_READ_BOOT_STATUS		0x55
+#define SEC_TS_CMD_WAKEUP_GESTURE_MODE	0x39
 #define SEC_TS_READ_ONE_EVENT		0x60
 #define SEC_TS_READ_ALL_EVENT		0x61
 #define SEC_TS_CMD_CLEAR_EVENT_STACK	0x62
@@ -40,8 +42,14 @@
 #define SEC_TS_CMD_SPONGE_WRITE_PARAM	0x91
 #define SEC_TS_CMD_SPONGE_NOTIFY	0x93
 #define SEC_TS_READ_TS_STATUS		0xaf
+#define SEC_TS_CMD_SET_POWER_MODE	0xe4
 
 #define SEC_TS_SPONGE_MODE_FORCE_KEY	BIT(6)
+/* the wakeup gesture mode register takes the sponge mode bits shifted down */
+#define SEC_TS_WAKEUP_FORCE_KEY		(SEC_TS_SPONGE_MODE_FORCE_KEY >> 1)
+
+#define SEC_TS_POWER_TOUCH		0
+#define SEC_TS_POWER_LOW		1
 
 #define SEC_TS_STATUS_BOOT_MODE		0x10
 #define SEC_TS_STATUS_APP_MODE		0x20
@@ -136,6 +144,7 @@ struct sec_ts {
 	u16 touch_functions;
 	unsigned long active;		/* bitmap of touches that are down */
 	bool home_key;			/* pressure sensing home button */
+	bool low_power;			/* suspended as a wakeup source */
 };
 
 /* Register read: command byte, repeated start, data */
@@ -224,6 +233,39 @@ static int sec_ts_enable_home_key(struct sec_ts *ts)
 	if (ret)
 		return ret;
 	return sec_ts_write(ts, SEC_TS_CMD_SPONGE_NOTIFY, NULL, 0);
+}
+
+static int sec_ts_set_power_mode(struct sec_ts *ts, u8 mode)
+{
+	u8 current_mode;
+	int ret;
+
+	ret = sec_ts_write(ts, SEC_TS_CMD_SET_POWER_MODE, &mode, 1);
+	if (ret)
+		return ret;
+	msleep(50);
+	ret = sec_ts_read(ts, SEC_TS_CMD_SET_POWER_MODE, &current_mode, 1);
+	if (ret)
+		return ret;
+	return current_mode == mode ? 0 : -EIO;
+}
+
+/* Only watch for a hard press on the home button */
+static int sec_ts_enter_low_power(struct sec_ts *ts)
+{
+	static const u8 gesture = SEC_TS_WAKEUP_FORCE_KEY;
+	int ret;
+
+	ret = sec_ts_enable_home_key(ts);
+	if (ret)
+		return ret;
+	ret = sec_ts_write(ts, SEC_TS_CMD_WAKEUP_GESTURE_MODE, &gesture, 1);
+	if (ret)
+		return ret;
+	ret = sec_ts_set_power_mode(ts, SEC_TS_POWER_LOW);
+	if (ret)
+		return ret;
+	return sec_ts_write(ts, SEC_TS_CMD_CLEAR_EVENT_STACK, NULL, 0);
 }
 
 /* Everything the controller forgets on a reset */
@@ -518,6 +560,19 @@ static void sec_ts_remove(struct i2c_client *client)
 static int sec_ts_suspend(struct device *dev)
 {
 	struct sec_ts *ts = dev_get_drvdata(dev);
+	int ret;
+
+	if (ts->home_key && device_may_wakeup(dev)) {
+		/* the interrupt stays enabled, it is what wakes the system */
+		mutex_lock(&ts->lock);
+		sec_ts_release_all(ts);
+		ret = sec_ts_enter_low_power(ts);
+		ts->low_power = !ret;
+		mutex_unlock(&ts->lock);
+		if (!ret)
+			return 0;
+		dev_warn(dev, "cannot enter low power mode (%d)\n", ret);
+	}
 
 	disable_irq(ts->client->irq);
 	mutex_lock(&ts->lock);
@@ -530,11 +585,20 @@ static int sec_ts_suspend(struct device *dev)
 static int sec_ts_resume(struct device *dev)
 {
 	struct sec_ts *ts = dev_get_drvdata(dev);
+	bool low_power = ts->low_power;
+	int ret;
 
 	mutex_lock(&ts->lock);
+	if (low_power) {
+		ts->low_power = false;
+		ret = sec_ts_set_power_mode(ts, SEC_TS_POWER_TOUCH);
+		if (ret)
+			dev_err(dev, "cannot leave low power mode (%d)\n", ret);
+	}
 	sec_ts_configure(ts);
 	mutex_unlock(&ts->lock);
-	enable_irq(ts->client->irq);
+	if (!low_power)
+		enable_irq(ts->client->irq);
 	return 0;
 }
 
