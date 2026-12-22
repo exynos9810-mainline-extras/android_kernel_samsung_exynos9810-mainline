@@ -820,6 +820,17 @@
 		};
 
 		/* G3D (GPU) power domain; the second register window is the CMU_G3D it sequences */
+		pd_aud: power-domain@14064000 {
+			label = "pd-aud";
+			compatible = "samsung,exynos9810-pd";
+			reg = <0x14064000 0x8>;
+			#power-domain-cells = <0>;
+			samsung,tz-smc = <0x17c10204>;
+			samsung,tz-restore-at-boot;
+			/* the clock controller of the block is not saved over a power cycle */
+			samsung,always-on;
+		};
+
 		pd_g3d: power-domain@14064040 {
 			compatible = "samsung,exynos9810-pd-g3d";
 			reg = <0x14064040 0x8>, <0x17400000 0x1000>;
@@ -1196,9 +1207,56 @@
 			};
 		};
 
+		cmu_aud: clock-controller@17c00000 {
+			compatible = "samsung,exynos9810-cmu-aud";
+			reg = <0x17c00000 0x8000>;
+			#clock-cells = <1>;
+			power-domains = <&pd_aud>;
+		};
+
+		sysmmu_aud: iommu@17e00000 {
+			compatible = "samsung,exynos-sysmmu";
+			reg = <0x17e00000 0x9000>;
+			interrupts = <GIC_SPI 79 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu_aud CLK_GOUT_BLK_AUD_UID_AD_APB_SYSMMU_AUD_IPCLKPORT_PCLKS>;
+			clock-names = "sysmmu";
+			power-domains = <&pd_aud>;
+			#iommu-cells = <0>;
+		};
+
+		/*
+		 * ABOX: a Cortex-A7 running the Calliope firmware, the audio DMA and
+		 * the I2S ports. The GIC in it carries the messages between that CPU
+		 * and the application processors.
+		 */
+		abox: audio-controller@17c50000 {
+			compatible = "samsung,exynos9810-abox";
+			reg = <0x17c50000 0x10000>, <0x17c10000 0x1000>,
+			      <0x17d00000 0x31000>, <0x17cf1000 0x1000>,
+			      <0x17cf2000 0x2000>;
+			reg-names = "sfr", "sysreg", "sram", "gicd", "gicc";
+			interrupts = <GIC_SPI 76 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu_aud CLK_PLL_AUD>,
+				 <&cmu_aud CLK_MUX_PLL_AUD>,
+				 <&cmu_aud CLK_DIV_CLK_AUD_PLL>,
+				 <&cmu_aud CLK_DIV_CLK_AUD_AUDIF>,
+				 <&cmu_aud CLK_DIV_CLK_AUD_UAIF0>,
+				 <&cmu_aud CLK_DIV_CLK_AUD_UAIF1>,
+				 <&cmu_aud CLK_GOUT_BLK_AUD_UID_ABOX_IPCLKPORT_BCLK_UAIF0>,
+				 <&cmu_aud CLK_GOUT_BLK_AUD_UID_ABOX_IPCLKPORT_BCLK_UAIF1>;
+			clock-names = "pll", "pll-mux", "cpu", "audif",
+				      "bclk0", "bclk1", "bclk0-gate", "bclk1-gate";
+			iommus = <&sysmmu_aud>;
+			power-domains = <&pd_aud>;
+			samsung,pmu-syscon = <&pmu_system_controller>;
+			#sound-dai-cells = <1>;
+			status = "disabled";
+		};
+
 		pinctrl_aud: pinctrl@17c60000 {
 			compatible = "samsung,exynos9810-pinctrl";
 			reg = <0x17c60000 0x1000>;
+			power-domains = <&pd_aud>;
 		};
 	};
 

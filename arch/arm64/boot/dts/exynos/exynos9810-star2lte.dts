@@ -348,7 +348,7 @@
 			no-map;
 		};
 
-		abox@fb200000 {
+		abox_rmem: abox@fb200000 {
 			reg = <0x0 0xfb200000 0x2800000>;
 			no-map;
 		};
@@ -1455,7 +1455,7 @@
 
 		reset-gpios = <&gpg1 0 GPIO_ACTIVE_HIGH>;
 		pinctrl-names = "default";
-		pinctrl-0 = <&codec_irq &codec_reset>;
+		pinctrl-0 = <&codec_irq &codec_reset &codec_aif>;
 
 		clocks = <&pmu_system_controller 1>, <&pmic_32k>;
 		clock-names = "mclk1", "mclk2";
@@ -1474,5 +1474,39 @@
 			regulator-min-microvolt = <3000000>;
 			regulator-max-microvolt = <3000000>;
 		};
+
+		/* AIF1 shares its four pins with GPIO5-8, which they are after reset */
+		codec_aif: codec-aif-pins {
+			aif1-pins {
+				groups = "aif1";
+				function = "aif1";
+				bias-bus-hold;
+			};
+		};
 	};
+};
+
+/*
+ * ABOX: UAIF0 (gpb0) is wired to AIF1 of the codec, UAIF1 (gpb1) to the two
+ * MAX98512 speaker amplifiers.
+ */
+&pinctrl_aud {
+	uaif0_bus: uaif0-bus-pins {
+		samsung,pins = "gpb0-1", "gpb0-2", "gpb0-3", "gpb0-4";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+	};
+
+	uaif1_bus: uaif1-bus-pins {
+		samsung,pins = "gpb1-0", "gpb1-1", "gpb1-2", "gpb1-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+	};
+};
+
+&abox {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uaif0_bus &uaif1_bus>;
+	memory-region = <&abox_rmem>;
+	status = "okay";
 };
