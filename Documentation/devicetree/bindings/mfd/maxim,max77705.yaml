@@ -48,6 +48,15 @@ properties:
 
       haptic-supply: true
 
+      maxim,max-duty-cycle-percent:
+        description:
+          Highest PWM duty cycle the motor is rated for. The motor is at
+          rest at 50 percent and the full force feedback range is scaled to
+          end at this value.
+        minimum: 51
+        maximum: 100
+        default: 100
+
       pwms:
         maxItems: 1
 
