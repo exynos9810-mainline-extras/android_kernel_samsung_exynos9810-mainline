@@ -386,7 +386,7 @@ static const struct samsung_gate_clock chub_gate_clks[] __initconst = {
 	GATE(CLK_GOUT_BLK_CHUB_UID_I2C_CHUB01_IPCLKPORT_IPCLK, "gout_blk_chub_uid_i2c_chub01_ipclkport_ipclk", "div_clk_chub_i2c",
 	     0x2060, 21, CLK_IGNORE_UNUSED, 0),
 	GATE(CLK_GOUT_BLK_CHUB_UID_USI_CHUB00_IPCLKPORT_IPCLK, "gout_blk_chub_uid_usi_chub00_ipclkport_ipclk", "div_clk_chub_usi00",
-	     0x20a8, 21, CLK_IGNORE_UNUSED, 0),
+	     0x20a8, 21, CLK_IGNORE_UNUSED | CLK_SET_RATE_PARENT, 0),
 	GATE(CLK_GOUT_BLK_CHUB_UID_USI_CHUB01_IPCLKPORT_IPCLK, "gout_blk_chub_uid_usi_chub01_ipclkport_ipclk", "div_clk_chub_usi01",
 	     0x20b0, 21, CLK_IGNORE_UNUSED, 0),
 };
