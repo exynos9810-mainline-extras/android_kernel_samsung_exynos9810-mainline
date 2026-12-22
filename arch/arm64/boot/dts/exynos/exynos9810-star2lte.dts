@@ -9,6 +9,7 @@
 
 /dts-v1/;
 #include "exynos9810.dtsi"
+#include "exynos9810-abox.dtsi"
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
 #include "exynos9810-star2lte-regulators.dtsi"
@@ -349,6 +350,7 @@
 		};
 
 		abox_rmem: abox@fb200000 {
+			compatible = "exynos,abox_rmem";
 			reg = <0x0 0xfb200000 0x2800000>;
 			no-map;
 		};
@@ -1441,7 +1443,7 @@
 	num-cs = <1>;
 	status = "okay";
 
-	codec: codec@0 {
+	cs47l93: codec@0 {
 		compatible = "cirrus,cs47l93";
 		reg = <0>;
 		spi-max-frequency = <25000000>;
@@ -1482,31 +1484,130 @@
 				function = "aif1";
 				bias-bus-hold;
 			};
+
+			gpio9-pins {
+				groups = "gpio9";
+				function = "io";
+				bias-disable;
+				drive-strength = <8>;
+			};
+
+			gpio10-pins {
+				groups = "gpio10";
+				function = "io";
+				bias-disable;
+				drive-strength = <8>;
+			};
+
+			aif3-pins {
+				groups = "aif3";
+				function = "aif3";
+				bias-bus-hold;
+			};
 		};
 	};
 };
 
 /*
- * ABOX: UAIF0 (gpb0) is wired to AIF1 of the codec, UAIF1 (gpb1) to the two
- * MAX98512 speaker amplifiers.
+ * Audio: UAIF0 is wired to AIF1 of the codec, UAIF1 to the two MAX98512 speaker
+ * amplifiers, UAIF2 to the codec AIF of the modem path and UAIF3 to Bluetooth.
  */
-&pinctrl_aud {
-	uaif0_bus: uaif0-bus-pins {
-		samsung,pins = "gpb0-1", "gpb0-2", "gpb0-3", "gpb0-4";
-		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
-		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
-	};
+/ {
+	sound {
+		compatible = "samsung,exynos9810-star-madera";
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&aud_codec_mclk>;
+		pinctrl-1 = <&aud_codec_mclk_idle>;
 
-	uaif1_bus: uaif1-bus-pins {
-		samsung,pins = "gpb1-0", "gpb1-1", "gpb1-2", "gpb1-3";
-		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
-		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+		samsung,pmu-syscon = <&pmu_system_controller>;
+		samsung,abox = <&abox>;
+		samsung,codec = <&cs47l93>, <&speaker_amp>;
+		samsung,rdma = <&abox_rdma_0>, <&abox_rdma_1>,
+			       <&abox_rdma_2>, <&abox_rdma_3>,
+			       <&abox_rdma_4>, <&abox_rdma_5>,
+			       <&abox_rdma_6>, <&abox_rdma_7>;
+		samsung,wdma = <&abox_wdma_0>, <&abox_wdma_1>,
+			       <&abox_wdma_2>, <&abox_wdma_3>,
+			       <&abox_wdma_4>;
+		samsung,uaif = <&abox_uaif_0>, <&abox_uaif_1>,
+			       <&abox_uaif_2>, <&abox_uaif_3>;
+		samsung,dsif = <&abox_dsif>;
+
+		samsung,audio-routing =
+			"HEADSETMIC", "MICBIAS2A",
+			"IN1BLN", "HEADSETMIC",
+			"IN1BLP", "HEADSETMIC",
+			"DMIC1", "MICBIAS1A",
+			"IN3L", "DMIC1",
+			"DMIC2", "MICBIAS1B",
+			"IN2ALN", "DMIC2",
+			"IN2ALP", "DMIC2",
+			"DMIC3", "MICBIAS1C",
+			"IN3R", "DMIC3",
+			"DMIC4", "MICBIAS1B",
+			"IN4L", "DMIC4",
+			"IN2BL", "FM",
+			"IN2BR", "FM",
+			"RECEIVER", "HPOUT3L",
+			"RECEIVER", "HPOUT3R",
+			"HEADPHONE", "HPOUT2L",
+			"HEADPHONE", "HPOUT2R",
+			"BLUETOOTH SPK", "ABOX UAIF3 Playback",
+			"ABOX UAIF3 Capture", "BLUETOOTH MIC",
+			"VOUTPUT", "ABOX UAIF0 Playback",
+			"ABOX UAIF1 Capture", "VINPUT1",
+			"SPEAKER", "HiFi Playback",
+			"VOUTPUTCALL", "ABOX UAIF2 Playback",
+			"ABOX UAIF2 Capture", "VINPUTCALL";
 	};
 };
 
 &abox {
-	pinctrl-names = "default";
-	pinctrl-0 = <&uaif0_bus &uaif1_bus>;
 	memory-region = <&abox_rmem>;
+
+	abox_debug: debug {
+		compatible = "samsung,abox-debug";
+		memory-region = <&abox_rmem>;
+	};
+};
+
+&usi_peric1_7 {
 	status = "okay";
+};
+
+/* speaker amplifiers: the top one doubles as the earpiece */
+&hsi2c_peric1_7 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&hsi2c_peric1_7_bus>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	speaker_amp: amplifier@39 {
+		compatible = "maxim,max98512";
+		reg = <0x39>;
+		#sound-dai-cells = <0>;
+		maxim,secondary-address = <0x3a>;
+		maxim,spk-gain = <5>;
+		maxim,spk-gain-left = <5>;
+		maxim,spk-gain-right = <5>;
+		maxim,spk-gain-rcv = <1>;
+		maxim,digital-gain = <64>;
+		maxim,digital-gain-rcv = <52>;
+		maxim,current-limit-left = <22>;
+		maxim,current-limit-right = <62>;
+		maxim,sysclk-hz = <12288000>;
+		maxim,platform-info = <2 0 0 0 0 52>;
+		maxim,boost-step = <15 15 15 15 15 15 15 15
+				    15 15 15 15 15 15 2 0>;
+		maxim,adc-threshold = <7>;
+		maxim,interleave-mode;
+	};
+};
+
+&pinctrl_peric1 {
+	hsi2c_peric1_7_bus: hsi2c-peric1-7-bus-pins {
+		samsung,pins = "gpp4-4", "gpp4-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
 };
