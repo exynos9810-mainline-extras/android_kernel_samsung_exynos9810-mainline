@@ -785,6 +785,16 @@ config RTC_DRV_RV8803
 	  This driver can also be built as a module. If so, the module
 	  will be called rtc-rv8803.
 
+config RTC_DRV_EXYNOS9810_S2MPS18
+	tristate "Samsung S2MPS18 PMIC RTC on Exynos 9810"
+	depends on EXYNOS9810_ACPM
+	depends on OF
+	help
+	  Real time clock and alarm of the S2MPS18 PMIC found next to the
+	  Exynos 9810, as in the Galaxy S9 family. The registers are reached
+	  through the APM firmware. Without it the time is lost at every boot
+	  and there are no wake-up alarms.
+
 config RTC_DRV_S5M
 	tristate "Samsung S2M/S5M series"
 	depends on MFD_SEC_CORE || COMPILE_TEST
