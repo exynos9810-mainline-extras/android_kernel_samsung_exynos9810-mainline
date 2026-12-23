@@ -1312,6 +1312,12 @@ static int s3c64xx_spi_probe(struct platform_device *pdev)
 	host->max_transfer_size = s3c64xx_spi_max_transfer_size;
 	host->num_chipselect = sci->num_cs;
 	host->use_gpio_descriptors = true;
+	/*
+	 * With a manual chip select the controller only drives the clock while
+	 * its own register is set, also when a GPIO selects the device.
+	 */
+	if (!(sdd->port_conf->quirks & S3C64XX_SPI_QUIRK_CS_AUTO))
+		host->flags |= SPI_CONTROLLER_GPIO_SS;
 	host->dma_alignment = 8;
 	host->bits_per_word_mask = SPI_BPW_MASK(32) | SPI_BPW_MASK(16) |
 				   SPI_BPW_MASK(8);
@@ -1574,6 +1580,23 @@ static const struct s3c64xx_spi_port_config exynos9810_spi_port_config = {
 	.quirks		= S3C64XX_SPI_QUIRK_CS_AUTO,
 };
 
+/*
+ * The camera SPI blocks have no USI wrapper node, but like the USI instances
+ * they come up held in reset. They have deeper FIFOs and only drive the clock
+ * while the chip select register is set by hand.
+ */
+static const struct s3c64xx_spi_port_config exynos9810_cam_spi_port_config = {
+	.fifo_depth	= 256,
+	.rx_fifomask	= S3C64XX_SPI_ST_RX_FIFO_RDY_V2,
+	.tx_fifomask	= S3C64XX_SPI_ST_TX_FIFO_RDY_V2,
+	.tx_st_done	= 25,
+	.clk_div	= 4,
+	.high_speed	= true,
+	.clk_from_cmu	= true,
+	.has_loopback	= true,
+	.usi_reset	= true,
+};
+
 static const struct s3c64xx_spi_port_config exynos850_spi_port_config = {
 	.fifo_depth	= 64,
 	.rx_fifomask	= S3C64XX_SPI_ST_RX_FIFO_RDY_V2,
@@ -1654,6 +1677,9 @@ static const struct of_device_id s3c64xx_spi_dt_match[] = {
 	},
 	{ .compatible = "samsung,exynos5433-spi",
 			.data = &exynos5433_spi_port_config,
+	},
+	{ .compatible = "samsung,exynos9810-cam-spi",
+			.data = &exynos9810_cam_spi_port_config,
 	},
 	{ .compatible = "samsung,exynos9810-spi",
 			.data = &exynos9810_spi_port_config,
