@@ -20,6 +20,7 @@
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
+#include <linux/property.h>
 #include <linux/slab.h>
 
 #include "dma-iommu.h"
@@ -876,10 +877,28 @@ static int __maybe_unused exynos_sysmmu_resume(struct device *dev)
 	return 0;
 }
 
+/*
+ * A master that keeps running through system sleep, such as a resident DSP
+ * fetching its firmware from DRAM, still needs its translation then.
+ */
+static int __maybe_unused exynos_sysmmu_system_suspend(struct device *dev)
+{
+	if (device_property_read_bool(dev, "samsung,active-in-suspend"))
+		return 0;
+	return pm_runtime_force_suspend(dev);
+}
+
+static int __maybe_unused exynos_sysmmu_system_resume(struct device *dev)
+{
+	if (device_property_read_bool(dev, "samsung,active-in-suspend"))
+		return 0;
+	return pm_runtime_force_resume(dev);
+}
+
 static const struct dev_pm_ops sysmmu_pm_ops = {
 	SET_RUNTIME_PM_OPS(exynos_sysmmu_suspend, exynos_sysmmu_resume, NULL)
-	SET_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend,
-				pm_runtime_force_resume)
+	SET_SYSTEM_SLEEP_PM_OPS(exynos_sysmmu_system_suspend,
+				exynos_sysmmu_system_resume)
 };
 
 static const struct of_device_id sysmmu_of_match[] = {
