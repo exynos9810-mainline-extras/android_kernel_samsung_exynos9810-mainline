@@ -154,14 +154,29 @@
 		pinctrl-1 = <>;
 		memory-region = <&fimc_is_lib>;
 		/*
-		 * The bus of the CSIS receivers and their DMA is left at 25 MHz by
-		 * the boot firmware, which overflows on the first burst. Run it at
-		 * the rate the 4.9 kernel had while streaming.
+		 * The boot firmware leaves the camera buses at 25 MHz: the CSIS
+		 * receivers then overflow on the first burst and the later stages
+		 * cannot keep up with the sensor, and no vote on the CAM domain
+		 * changes that. Run all of them at a third of a gigahertz, the
+		 * rate the 4.9 kernel had on the CSIS bus while streaming.
 		 */
 		assigned-clocks = <&cmu_top CLK_MUX_CLKCMU_ISPPRE_BUS>,
-			<&cmu_top CLK_CLKCMU_ISPPRE_BUS>;
-		assigned-clock-parents = <&cmu_top CLK_DIV_PLL_SHARED4_DIV2>, <0>;
-		assigned-clock-rates = <0>, <333125000>;
+			<&cmu_top CLK_CLKCMU_ISPPRE_BUS>,
+			<&cmu_top CLK_MUX_CLKCMU_ISPHQ_BUS>,
+			<&cmu_top CLK_CLKCMU_ISPHQ_BUS>,
+			<&cmu_top CLK_MUX_CLKCMU_ISPLP_BUS>,
+			<&cmu_top CLK_CLKCMU_ISPLP_BUS>,
+			<&cmu_top CLK_MUX_CLKCMU_ISPLP_VRA>,
+			<&cmu_top CLK_CLKCMU_ISPLP_VRA>,
+			<&cmu_top CLK_MUX_CLKCMU_ISPLP_GDC>,
+			<&cmu_top CLK_CLKCMU_ISPLP_GDC>;
+		assigned-clock-parents = <&cmu_top CLK_DIV_PLL_SHARED4_DIV2>, <0>,
+			<&cmu_top CLK_DIV_PLL_SHARED4_DIV2>, <0>,
+			<&cmu_top CLK_DIV_PLL_SHARED4_DIV2>, <0>,
+			<&cmu_top CLK_DIV_PLL_SHARED4_DIV2>, <0>,
+			<&cmu_top CLK_DIV_PLL_SHARED4_DIV2>, <0>;
+		assigned-clock-rates = <0>, <333125000>, <0>, <333125000>, <0>, <333125000>,
+			<0>, <333125000>, <0>, <333125000>;
 		clocks = <&cmu_isphq CLK_GOUT_ISPHQ_ISPHQ_QCH>,
 			<&cmu_isphq CLK_GOUT_ISPHQ_ISPHQ_C2COM_QCH>,
 			<&cmu_isphq CLK_MUX_CLKCMU_ISPHQ_BUS_USER>,
