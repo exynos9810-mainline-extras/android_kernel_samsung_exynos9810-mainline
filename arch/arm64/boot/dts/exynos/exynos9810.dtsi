@@ -399,22 +399,30 @@
 
 		opp-1924000000 {
 			opp-hz = /bits/ 64 <1924000000>;
-			status = "disabled";
 		};
 
 		opp-2002000000 {
 			opp-hz = /bits/ 64 <2002000000>;
-			status = "disabled";
 		};
 
 		opp-2106000000 {
 			opp-hz = /bits/ 64 <2106000000>;
-			status = "disabled";
 		};
 
 		opp-2314000000 {
 			opp-hz = /bits/ 64 <2314000000>;
-			status = "disabled";
+		};
+
+		opp-2496000000 {
+			opp-hz = /bits/ 64 <2496000000>;
+		};
+
+		opp-2652000000 {
+			opp-hz = /bits/ 64 <2652000000>;
+		};
+
+		opp-2704000000 {
+			opp-hz = /bits/ 64 <2704000000>;
 		};
 	};
 
