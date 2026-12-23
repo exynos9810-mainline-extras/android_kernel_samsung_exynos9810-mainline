@@ -2925,7 +2925,6 @@ int ois_rumbaS6_probe(struct i2c_client *client)
 	ois_tele_init = false;
 	ois_fadeupdown = false;
 
-	WARN_ON(!fimc_is_dev);
 	WARN_ON(!client);
 
 	core = fimc_is_get_core();
