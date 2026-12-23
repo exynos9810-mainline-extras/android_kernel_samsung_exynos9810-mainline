@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config VIDEO_EXYNOS_SMFC
+	bool "Samsung Exynos SMFC still-image JPEG codec"
+	depends on V4L_MEM2MEM_DRIVERS
+	depends on VIDEO_DEV
+	depends on ARCH_EXYNOS || COMPILE_TEST
+	select VIDEOBUF2_DMA_CONTIG
+	select V4L2_MEM2MEM_DEV
+	help
+	  V4L2 mem2mem driver for the JPEG codec of Exynos SoCs as the
+	  Samsung camera stack uses it, including hardware flow control with
+	  the camera scaler.
