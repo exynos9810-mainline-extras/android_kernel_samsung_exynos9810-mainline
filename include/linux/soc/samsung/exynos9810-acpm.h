@@ -46,6 +46,9 @@ void exynos9810_acpm_dump_log(struct exynos9810_acpm *acpm);
 
 int exynos9810_acpm_dvfs_set(struct exynos9810_acpm *acpm, unsigned int channel,
 			     unsigned int domain, unsigned long khz);
+/* for restart handlers: no locks, no sleeping */
+int exynos9810_acpm_dvfs_set_atomic(struct exynos9810_acpm *acpm, unsigned int channel,
+				    unsigned int domain, unsigned long khz);
 int exynos9810_acpm_dvfs_get(struct exynos9810_acpm *acpm, unsigned int channel,
 			     unsigned int domain, unsigned long *khz);
 
