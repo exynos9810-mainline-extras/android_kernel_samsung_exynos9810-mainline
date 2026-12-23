@@ -20,6 +20,7 @@
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
+#include <linux/property.h>
 #include <linux/slab.h>
 
 #include "dma-iommu.h"
@@ -722,6 +723,22 @@ static void sysmmu_tlb_invalidate_entry(struct sysmmu_drvdata *data,
 	spin_unlock_irqrestore(&data->lock, flags);
 }
 
+static void sysmmu_tlb_invalidate_all(struct sysmmu_drvdata *data)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&data->lock, flags);
+	if (data->active) {
+		clk_enable(data->clk_master);
+		if (sysmmu_block(data)) {
+			__sysmmu_tlb_invalidate(data);
+			sysmmu_unblock(data);
+		}
+		clk_disable(data->clk_master);
+	}
+	spin_unlock_irqrestore(&data->lock, flags);
+}
+
 static const struct iommu_ops exynos_iommu_ops;
 
 static int exynos_sysmmu_probe(struct platform_device *pdev)
@@ -860,10 +877,28 @@ static int __maybe_unused exynos_sysmmu_resume(struct device *dev)
 	return 0;
 }
 
+/*
+ * A master that keeps running through system sleep, such as a resident DSP
+ * fetching its firmware from DRAM, still needs its translation then.
+ */
+static int __maybe_unused exynos_sysmmu_system_suspend(struct device *dev)
+{
+	if (device_property_read_bool(dev, "samsung,active-in-suspend"))
+		return 0;
+	return pm_runtime_force_suspend(dev);
+}
+
+static int __maybe_unused exynos_sysmmu_system_resume(struct device *dev)
+{
+	if (device_property_read_bool(dev, "samsung,active-in-suspend"))
+		return 0;
+	return pm_runtime_force_resume(dev);
+}
+
 static const struct dev_pm_ops sysmmu_pm_ops = {
 	SET_RUNTIME_PM_OPS(exynos_sysmmu_suspend, exynos_sysmmu_resume, NULL)
-	SET_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend,
-				pm_runtime_force_resume)
+	SET_SYSTEM_SLEEP_PM_OPS(exynos_sysmmu_system_suspend,
+				exynos_sysmmu_system_resume)
 };
 
 static const struct of_device_id sysmmu_of_match[] = {
@@ -1292,6 +1327,18 @@ static void exynos_iommu_tlb_invalidate_entry(struct exynos_iommu_domain *domain
 	spin_unlock_irqrestore(&domain->lock, flags);
 }
 
+static void exynos_iommu_flush_iotlb_all(struct iommu_domain *iommu_domain)
+{
+	struct exynos_iommu_domain *domain = to_exynos_domain(iommu_domain);
+	struct sysmmu_drvdata *data;
+	unsigned long flags;
+
+	spin_lock_irqsave(&domain->lock, flags);
+	list_for_each_entry(data, &domain->clients, domain_node)
+		sysmmu_tlb_invalidate_all(data);
+	spin_unlock_irqrestore(&domain->lock, flags);
+}
+
 static size_t exynos_iommu_unmap(struct iommu_domain *iommu_domain,
 				 unsigned long l_iova, size_t size, size_t count,
 				 struct iommu_iotlb_gather *gather)
@@ -1471,9 +1518,23 @@ static int exynos_iommu_of_xlate(struct device *dev,
 	return 0;
 }
 
+static int exynos_iommu_def_domain_type(struct device *dev)
+{
+	/*
+	 * The audio firmware runs at fixed I/O addresses in a domain of its own
+	 * and maps its memory there by physical address, so what the DMA API
+	 * hands its driver has to be that address.
+	 */
+	if (of_device_is_compatible(dev->of_node, "samsung,abox"))
+		return IOMMU_DOMAIN_IDENTITY;
+
+	return 0;
+}
+
 static const struct iommu_ops exynos_iommu_ops = {
 	.identity_domain = &exynos_identity_domain,
 	.release_domain = &exynos_identity_domain,
+	.def_domain_type = exynos_iommu_def_domain_type,
 	.domain_alloc_paging = exynos_iommu_domain_alloc_paging,
 	.device_group = generic_device_group,
 	.probe_device = exynos_iommu_probe_device,
@@ -1484,6 +1545,7 @@ static const struct iommu_ops exynos_iommu_ops = {
 		.attach_dev	= exynos_iommu_attach_device,
 		.map_pages	= exynos_iommu_map,
 		.unmap_pages	= exynos_iommu_unmap,
+		.flush_iotlb_all = exynos_iommu_flush_iotlb_all,
 		.iova_to_phys	= exynos_iommu_iova_to_phys,
 		.free		= exynos_iommu_domain_free,
 	}
