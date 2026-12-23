@@ -110,15 +110,18 @@ p_err:
 	return ret;
 }
 
-int fimc_is_spi_read(struct fimc_is_spi *spi, void *buf, u32 addr, size_t size)
+/*
+ * Without DMA the controller splits anything longer than its FIFO and clocks
+ * one extra byte at every split, so keep each read below that.
+ */
+#define FIMC_IS_SPI_READ_CHUNK	128
+
+static int fimc_is_spi_read_chunk(struct fimc_is_spi *spi, void *buf, u32 addr, size_t size)
 {
-	int ret = 0;
 	unsigned char req_data[4];
 	struct spi_transfer t_c;
 	struct spi_transfer t_r;
 	struct spi_message m;
-
-	FIMC_BUG(!spi->device);
 
 	memset(&t_c, 0x00, sizeof(t_c));
 	memset(&t_r, 0x00, sizeof(t_r));
@@ -128,40 +131,40 @@ int fimc_is_spi_read(struct fimc_is_spi *spi, void *buf, u32 addr, size_t size)
 	req_data[2] = (addr & 0xFF00) >> 8;
 	req_data[3] = (addr & 0xFF);
 
+	/*
+	 * The chip select has to stay asserted from the command to the end of
+	 * the data, so no cs_change between the two.
+	 */
 	t_c.tx_buf = req_data;
 	t_c.len = 4;
-	t_c.cs_change = 1;
-	t_c.bits_per_word = 32;
 
 	t_r.rx_buf = buf;
 	t_r.len = (u32)size;
-	t_r.cs_change = 0;
-
-	switch (size % 4) {
-	case 0:
-		t_r.bits_per_word = 32;
-		break;
-	case 2:
-		t_r.bits_per_word = 16;
-		break;
-	default:
-		t_r.bits_per_word = 8;
-		break;
-	}
 
 	spi_message_init(&m);
 	spi_message_add_tail(&t_c, &m);
 	spi_message_add_tail(&t_r, &m);
 
-	ret = spi_sync(spi->device, &m);
-	if (ret) {
-		err("spi sync error - can't read data");
-		ret = -EIO;
-		goto p_err;
+	return spi_sync(spi->device, &m);
+}
+
+int fimc_is_spi_read(struct fimc_is_spi *spi, void *buf, u32 addr, size_t size)
+{
+	size_t done, len;
+	int ret;
+
+	FIMC_BUG(!spi->device);
+
+	for (done = 0; done < size; done += len) {
+		len = min_t(size_t, size - done, FIMC_IS_SPI_READ_CHUNK);
+		ret = fimc_is_spi_read_chunk(spi, buf + done, addr + done, len);
+		if (ret) {
+			err("spi sync error - can't read data");
+			return -EIO;
+		}
 	}
 
-p_err:
-	return ret;
+	return 0;
 }
 
 static int fimc_is_spi_probe(struct spi_device *device)
