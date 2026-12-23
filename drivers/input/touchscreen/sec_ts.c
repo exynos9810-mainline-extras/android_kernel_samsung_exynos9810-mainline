@@ -98,7 +98,7 @@
 #define SEC_TS_MAX_EVENTS		32
 #define SEC_TS_MAX_TOUCHES		10
 /* in low power mode the controller does not answer until it has woken up */
-#define SEC_TS_I2C_RETRIES		5
+#define SEC_TS_I2C_RETRIES		10
 #define SEC_TS_I2C_RETRY_MS		20
 #define SEC_TS_READY_RETRIES		100
 
