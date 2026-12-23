@@ -5407,15 +5407,19 @@ static int abox_download_firmware(struct platform_device *pdev)
 	dev_info(dev, "%s\n", __func__);
 
 	if (unlikely(!data->firmware_sram)) {
-		request_firmware_nowait(THIS_MODULE,
-			FW_ACTION_UEVENT,
-			"calliope_sram.bin",
-			dev,
-			GFP_KERNEL,
-			pdev,
-			abox_complete_sram_firmware_request);
-		dev_warn(dev, "SRAM firmware downloading is deferred\n");
-		return -EAGAIN;
+		const struct firmware *fw;
+
+		/*
+		 * The firmware is on the vendor partition, which is not there
+		 * yet at probe. Load it on the first boot that can, and carry
+		 * that boot on: waiting for an asynchronous load would leave
+		 * the DSP stopped until something enables it again.
+		 */
+		if (request_firmware_direct(&fw, "calliope_sram.bin", dev)) {
+			dev_warn(dev, "SRAM firmware is not available yet\n");
+			return -EAGAIN;
+		}
+		abox_complete_sram_firmware_request(fw, pdev);
 	}
 	memcpy_toio(data->sram_base, data->firmware_sram->data,
 			data->firmware_sram->size);
