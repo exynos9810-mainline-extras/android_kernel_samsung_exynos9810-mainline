@@ -311,7 +311,6 @@ static int star_uaif0_init(struct snd_soc_pcm_runtime *rtd)
 	snd_soc_dapm_ignore_suspend(dapm, "AIF1 Capture");
 	snd_soc_dapm_sync(dapm);
 
-	dev_info(rtd->dev, "E981D: Star Madera clock tree initialized\n");
 	return 0;
 }
 
@@ -563,9 +562,6 @@ static int star_madera_probe(struct platform_device *pdev)
 		return dev_err_probe(&pdev->dev, ret,
 				"failed to register sound card\n");
 
-	dev_info(&pdev->dev,
-		 "E981D: Star Madera card registered with %u links\n",
-		 card->num_links);
 	return 0;
 }
 

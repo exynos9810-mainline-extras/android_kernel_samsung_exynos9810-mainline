@@ -27,7 +27,6 @@ static int abox_uaif_select_internal_bclk(struct device *dev,
 		struct abox_if_data *data)
 {
 	struct clk *mux;
-	struct clk *source;
 	int ret;
 
 	mux = clk_get_parent(data->clk_bclk_gate);
@@ -48,41 +47,7 @@ static int abox_uaif_select_internal_bclk(struct device *dev,
 		return ret;
 	}
 
-	source = clk_get_parent(mux);
-	dev_info(dev, "E981D: UAIF%d internal bclk selected=%d\n", data->id,
-		 source && clk_is_match(source, data->clk_bclk));
-
 	return 0;
-}
-
-static void abox_uaif_trace_bclk(struct device *dev,
-		struct abox_if_data *data)
-{
-	struct clk *mux;
-	struct clk *source;
-	unsigned int ctrl0 = 0, ctrl1 = 0, qchannel = 0;
-
-	if (!IS_ENABLED(CONFIG_SOC_EXYNOS9810) || data->id != 1)
-		return;
-
-	mux = clk_get_parent(data->clk_bclk_gate);
-	source = mux ? clk_get_parent(mux) : NULL;
-	dev_info(dev,
-		 "E981D: UAIF1 clocks div=%lu gate=%lu reset=%lu mux=%lu source=%lu\n",
-		 clk_get_rate(data->clk_bclk),
-		 clk_get_rate(data->clk_bclk_gate),
-		 clk_get_rate(data->clk_bclk_reset),
-		 mux ? clk_get_rate(mux) : 0,
-		 source ? clk_get_rate(source) : 0);
-	abox_component_read(data->cmpnt, ABOX_UAIF_CTRL0(data->id), &ctrl0);
-	abox_component_read(data->cmpnt, ABOX_UAIF_CTRL1(data->id), &ctrl1);
-	abox_component_read(data->cmpnt, ABOX_QCHANNEL_DISABLE, &qchannel);
-	dev_info(dev,
-		 "E981D: UAIF1 state enabled=%d/%d internal=%d ctrl=%#x/%#x qch=%#x\n",
-		 __clk_is_enabled(data->clk_bclk_gate),
-		 __clk_is_enabled(data->clk_bclk_reset),
-		 source && clk_is_match(source, data->clk_bclk),
-		 ctrl0, ctrl1, qchannel);
 }
 
 static int abox_if_startup(struct snd_pcm_substream *substream,
@@ -458,8 +423,6 @@ static int abox_uaif_hw_params(struct snd_pcm_substream *substream,
 
 	dev_info(dev, "rate=%u, width=%d, channel=%u, bclk=%lu\n",
 			rate, width, channels, clk_get_rate(data->clk_bclk));
-	abox_uaif_trace_bclk(dev, data);
-
 	ret = abox_component_read(cmpnt, ABOX_UAIF_CTRL1(id), &ctrl1);
 	if (ret < 0)
 		dev_err(dev, "sfr access failed: %d\n", ret);
@@ -541,8 +504,6 @@ static int abox_uaif_trigger(struct snd_pcm_substream *substream,
 	}
 	if (ret < 0)
 		dev_err(dev, "sfr access failed: %d\n", ret);
-	else
-		abox_uaif_trace_bclk(dev, data);
 
 	return ret;
 }
