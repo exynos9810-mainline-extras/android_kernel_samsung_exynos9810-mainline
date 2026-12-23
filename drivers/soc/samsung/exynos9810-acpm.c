@@ -305,8 +305,11 @@ int exynos9810_acpm_xfer(struct exynos9810_acpm *a, unsigned int id, u32 cmd[4])
 	if (c->polling) {
 		end = ktime_add_ms(ktime_get(), ACPM_TIMEOUT_MS);
 		ret = -ETIMEDOUT;
-		while (ktime_before(ktime_get(), end)) {
-			if (readl(a->mbox + ACPM_INTSR1) & BIT(c->id)) {
+		for (;;) {
+			/* sampled first: always look at the queue once after the deadline */
+			bool expired = ktime_after(ktime_get(), end);
+
+			if (expired || (readl(a->mbox + ACPM_INTSR1) & BIT(c->id))) {
 				spin_lock_irqsave(&c->rx_lock, flags);
 				if (acpm_take_response(a, c))
 					c->resp_valid = true;
@@ -316,6 +319,8 @@ int exynos9810_acpm_xfer(struct exynos9810_acpm *a, unsigned int id, u32 cmd[4])
 					break;
 				}
 			}
+			if (expired)
+				break;
 			usleep_range(20, 50);
 		}
 	} else if (!wait_for_completion_timeout(&c->done, msecs_to_jiffies(ACPM_TIMEOUT_MS))) {
