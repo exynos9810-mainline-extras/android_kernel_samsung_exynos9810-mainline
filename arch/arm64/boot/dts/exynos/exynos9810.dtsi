@@ -901,6 +901,36 @@
 			power-domains = <&pd_mfc>;
 		};
 
+		cmu_g2d: clock-controller@17600000 {
+			compatible = "samsung,exynos9810-cmu-g2d";
+			reg = <0x17600000 0x8000>;
+			#clock-cells = <1>;
+			/* set here, while the bootloader still has the domain powered */
+			assigned-clocks = <&cmu_g2d CLK_MUX_CLKCMU_G2D_MSCL_USER>;
+			assigned-clock-parents = <&cmu_top CLK_CLKCMU_G2D_MSCL>;
+		};
+
+		sysmmu_smfc: iommu@17780000 {
+			compatible = "samsung,exynos-sysmmu";
+			reg = <0x17780000 0x9000>;
+			interrupts = <GIC_SPI 279 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu_g2d CLK_MUX_CLKCMU_G2D_MSCL_USER>;
+			clock-names = "sysmmu";
+			power-domains = <&pd_g2d>;
+			#iommu-cells = <0>;
+		};
+
+		/* still-image JPEG codec of the camera pipeline */
+		jpeg@17700000 {
+			compatible = "samsung,exynos8890-jpeg";
+			reg = <0x17700000 0x1000>;
+			interrupts = <GIC_SPI 266 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu_g2d CLK_MUX_CLKCMU_G2D_MSCL_USER>;
+			clock-names = "gate";
+			iommus = <&sysmmu_smfc>;
+			power-domains = <&pd_g2d>;
+		};
+
 		cmu_isppre: clock-controller@16200000 {
 			compatible = "samsung,exynos9810-cmu-isppre";
 			reg = <0x16200000 0x8000>;
@@ -917,6 +947,22 @@
 			compatible = "samsung,exynos9810-cmu-isplp";
 			reg = <0x16400000 0x8000>;
 			#clock-cells = <1>;
+		};
+
+		pd_g2d: power-domain@14064038 {
+			label = "pd-g2d";
+			compatible = "samsung,exynos9810-pd";
+			reg = <0x14064038 0x8>, <0x17600000 0x8000>, <0x17610000 0x1000>;
+			#power-domain-cells = <0>;
+			samsung,tz-smc = <0x17610204>;
+			samsung,tz-restore-at-boot;
+			/* the clock dividers, muxes and options, then the clock channels */
+			samsung,cmu-save-regs = <0x1804 0x0120 0x0100 0x0800
+						 0x3010 0x3014 0x3018 0x301c 0x3020 0x3024 0x3028
+						 0x302c 0x3030 0x3034 0x3038 0x303c 0x3040 0x3044
+						 0x3048 0x304c 0x3050 0x3054 0x3058 0x305c 0x3060
+						 0x3064 0x3068>;
+			samsung,sysreg-save-regs = <0x0104>;
 		};
 
 		/*
