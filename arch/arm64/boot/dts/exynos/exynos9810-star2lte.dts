@@ -962,7 +962,7 @@
 	clock-frequency = <400000>;
 	status = "okay";
 
-	touchscreen@48 {
+	touchscreen: touchscreen@48 {
 		compatible = "sec,sec_ts";
 		reg = <0x48>;
 		pinctrl-names = "default", "sleep";

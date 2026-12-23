@@ -50,3 +50,7 @@
 	};
 };
 
+/* arm the wake gestures when the display goes off */
+&touchscreen {
+	panel = <&decon>;
+};
