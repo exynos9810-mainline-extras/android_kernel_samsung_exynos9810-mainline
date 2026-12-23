@@ -315,7 +315,7 @@ static struct mfc_control controls[] = {
 		.id = V4L2_CID_MPEG_VIDEO_H264_LEVEL,
 		.type = V4L2_CTRL_TYPE_MENU,
 		.minimum = V4L2_MPEG_VIDEO_H264_LEVEL_1_0,
-		.maximum = V4L2_MPEG_VIDEO_H264_LEVEL_4_0,
+		.maximum = V4L2_MPEG_VIDEO_H264_LEVEL_5_2,
 		.default_value = V4L2_MPEG_VIDEO_H264_LEVEL_1_0,
 	},
 	{
@@ -1144,6 +1144,13 @@ static void cleanup_ref_queue(struct s5p_mfc_ctx *ctx)
 	ctx->ref_queue_cnt = 0;
 }
 
+/* userspace places the planes of a source frame with data_offset */
+static dma_addr_t s5p_mfc_enc_src_addr(struct vb2_buffer *vb, unsigned int plane)
+{
+	return vb2_dma_contig_plane_dma_addr(vb, plane) +
+	       vb->planes[plane].data_offset;
+}
+
 static int enc_pre_seq_start(struct s5p_mfc_ctx *ctx)
 {
 	struct s5p_mfc_dev *dev = ctx->dev;
@@ -1207,12 +1214,12 @@ static int enc_pre_frame_start(struct s5p_mfc_ctx *ctx)
 	unsigned int dst_size;
 
 	src_mb = list_entry(ctx->src_queue.next, struct s5p_mfc_buf, list);
-	src_y_addr = vb2_dma_contig_plane_dma_addr(&src_mb->b->vb2_buf, 0);
-	src_c_addr = vb2_dma_contig_plane_dma_addr(&src_mb->b->vb2_buf, 1);
+	src_y_addr = s5p_mfc_enc_src_addr(&src_mb->b->vb2_buf, 0);
+	src_c_addr = s5p_mfc_enc_src_addr(&src_mb->b->vb2_buf, 1);
 	if (ctx->src_fmt->fourcc == V4L2_PIX_FMT_YUV420M || ctx->src_fmt->fourcc ==
 			V4L2_PIX_FMT_YVU420M)
 		src_c_1_addr =
-			vb2_dma_contig_plane_dma_addr(&src_mb->b->vb2_buf, 2);
+			s5p_mfc_enc_src_addr(&src_mb->b->vb2_buf, 2);
 	else
 		src_c_1_addr = 0;
 	s5p_mfc_hw_call(dev->mfc_ops, set_enc_frame_buffer, ctx,
@@ -1236,6 +1243,9 @@ static int enc_post_frame_start(struct s5p_mfc_ctx *ctx)
 	int slice_type;
 	unsigned int strm_size;
 	bool src_ready;
+	struct vb2_v4l2_buffer *encoded = NULL;
+	u64 timestamp = 0;
+	struct v4l2_timecode timecode = {};
 
 	slice_type = s5p_mfc_hw_call(dev->mfc_ops, get_enc_slice_type, dev);
 	strm_size = s5p_mfc_hw_call(dev->mfc_ops, get_enc_strm_size, dev);
@@ -1247,20 +1257,20 @@ static int enc_post_frame_start(struct s5p_mfc_ctx *ctx)
 		s5p_mfc_hw_call(dev->mfc_ops, get_enc_frame_buffer, ctx,
 				&enc_y_addr, &enc_c_addr, &enc_c_1_addr);
 		list_for_each_entry(mb_entry, &ctx->src_queue, list) {
-			mb_y_addr = vb2_dma_contig_plane_dma_addr(
-					&mb_entry->b->vb2_buf, 0);
-			mb_c_addr = vb2_dma_contig_plane_dma_addr(
-					&mb_entry->b->vb2_buf, 1);
+			mb_y_addr = s5p_mfc_enc_src_addr(&mb_entry->b->vb2_buf, 0);
+			mb_c_addr = s5p_mfc_enc_src_addr(&mb_entry->b->vb2_buf, 1);
 			if (ctx->src_fmt->fourcc ==
 					V4L2_PIX_FMT_YUV420M ||
 					ctx->src_fmt->fourcc ==
 					V4L2_PIX_FMT_YVU420M)
-				mb_c_1_addr = vb2_dma_contig_plane_dma_addr
-					(&mb_entry->b->vb2_buf, 2);
+				mb_c_1_addr = s5p_mfc_enc_src_addr(&mb_entry->b->vb2_buf, 2);
 			else
 				mb_c_1_addr = 0;
 			if (enc_y_addr == mb_y_addr && enc_c_addr == mb_c_addr && enc_c_1_addr
 					== mb_c_1_addr) {
+				encoded = mb_entry->b;
+				timestamp = encoded->vb2_buf.timestamp;
+				timecode = encoded->timecode;
 				list_del(&mb_entry->list);
 				ctx->src_queue_cnt--;
 				vb2_buffer_done(&mb_entry->b->vb2_buf,
@@ -1269,10 +1279,8 @@ static int enc_post_frame_start(struct s5p_mfc_ctx *ctx)
 			}
 		}
 		list_for_each_entry(mb_entry, &ctx->ref_queue, list) {
-			mb_y_addr = vb2_dma_contig_plane_dma_addr(
-					&mb_entry->b->vb2_buf, 0);
-			mb_c_addr = vb2_dma_contig_plane_dma_addr(
-					&mb_entry->b->vb2_buf, 1);
+			mb_y_addr = s5p_mfc_enc_src_addr(&mb_entry->b->vb2_buf, 0);
+			mb_c_addr = s5p_mfc_enc_src_addr(&mb_entry->b->vb2_buf, 1);
 			if (ctx->src_fmt->fourcc ==
 					V4L2_PIX_FMT_YUV420M ||
 					ctx->src_fmt->fourcc == V4L2_PIX_FMT_YVU420M)
@@ -1282,6 +1290,9 @@ static int enc_post_frame_start(struct s5p_mfc_ctx *ctx)
 				mb_c_1_addr = 0;
 			if (enc_y_addr == mb_y_addr && enc_c_addr == mb_c_addr && enc_c_1_addr
 					== mb_c_1_addr) {
+				encoded = mb_entry->b;
+				timestamp = encoded->vb2_buf.timestamp;
+				timecode = encoded->timecode;
 				list_del(&mb_entry->list);
 				ctx->ref_queue_cnt--;
 				vb2_buffer_done(&mb_entry->b->vb2_buf,
@@ -1318,6 +1329,11 @@ static int enc_post_frame_start(struct s5p_mfc_ctx *ctx)
 		case S5P_FIMV_ENC_SI_SLICE_TYPE_B:
 			mb_entry->b->flags |= V4L2_BUF_FLAG_BFRAME;
 			break;
+		}
+		/* clients pair the stream with its frame by this */
+		if (encoded) {
+			mb_entry->b->vb2_buf.timestamp = timestamp;
+			mb_entry->b->timecode = timecode;
 		}
 		vb2_set_plane_payload(&mb_entry->b->vb2_buf, 0, strm_size);
 		vb2_buffer_done(&mb_entry->b->vb2_buf, VB2_BUF_STATE_DONE);
@@ -1459,7 +1475,7 @@ static int vidioc_try_fmt(struct file *file, void *priv, struct v4l2_format *f)
 		}
 		if (IS_MFCV12(dev))
 			v4l_bound_align_image(&pix_fmt_mp->width, 8, 3840, 1, &pix_fmt_mp
-					->height, 4, 2160, 1, 0);
+					->height, 4, 3840, 1, 0);
 		else
 			v4l_bound_align_image(&pix_fmt_mp->width, 8, 1920, 1, &pix_fmt_mp
 					->height, 4, 1080, 1, 0);
@@ -1468,6 +1484,31 @@ static int vidioc_try_fmt(struct file *file, void *priv, struct v4l2_format *f)
 		return -EINVAL;
 	}
 	return 0;
+}
+
+#define S5P_MFC_ENC_MAX_STRIDE		8192
+
+/*
+ * The hardware is told the row length of the pictures, so take the one of the
+ * buffers userspace is going to queue. Android's are wider than the pictures.
+ */
+static void s5p_mfc_enc_src_stride(struct s5p_mfc_ctx *ctx, unsigned int stride)
+{
+	unsigned int extra;
+
+	if (!IS_MFCV7_PLUS(ctx->dev) ||
+	    (ctx->src_fmt->fourcc != V4L2_PIX_FMT_NV12M &&
+	     ctx->src_fmt->fourcc != V4L2_PIX_FMT_NV21M))
+		return;
+	if (stride <= ctx->stride[0] || stride > S5P_MFC_ENC_MAX_STRIDE ||
+	    !IS_ALIGNED(stride, S5P_FIMV_NV12M_HALIGN_V6))
+		return;
+
+	extra = stride - ctx->stride[0];
+	ctx->luma_size += extra * ALIGN(ctx->img_height, 16);
+	ctx->chroma_size += extra * ALIGN(ctx->img_height / 2, 16);
+	ctx->stride[0] = stride;
+	ctx->stride[1] = stride;
 }
 
 static int vidioc_s_fmt(struct file *file, void *priv, struct v4l2_format *f)
@@ -1506,6 +1547,7 @@ static int vidioc_s_fmt(struct file *file, void *priv, struct v4l2_format *f)
 			ctx->img_width, ctx->img_height);
 
 		s5p_mfc_hw_call(dev->mfc_ops, enc_calc_src_size, ctx);
+		s5p_mfc_enc_src_stride(ctx, pix_fmt_mp->plane_fmt[0].bytesperline);
 		pix_fmt_mp->plane_fmt[0].sizeimage = ctx->luma_size;
 		pix_fmt_mp->plane_fmt[0].bytesperline = ctx->stride[0];
 		pix_fmt_mp->plane_fmt[1].sizeimage = ctx->chroma_size;
@@ -1722,7 +1764,7 @@ static int vidioc_streamoff(struct file *file, void *priv,
 
 static inline int h264_level(enum v4l2_mpeg_video_h264_level lvl)
 {
-	static unsigned int t[V4L2_MPEG_VIDEO_H264_LEVEL_4_0 + 1] = {
+	static unsigned int t[V4L2_MPEG_VIDEO_H264_LEVEL_5_2 + 1] = {
 		/* V4L2_MPEG_VIDEO_H264_LEVEL_1_0   */ 10,
 		/* V4L2_MPEG_VIDEO_H264_LEVEL_1B    */ 9,
 		/* V4L2_MPEG_VIDEO_H264_LEVEL_1_1   */ 11,
@@ -1735,6 +1777,11 @@ static inline int h264_level(enum v4l2_mpeg_video_h264_level lvl)
 		/* V4L2_MPEG_VIDEO_H264_LEVEL_3_1   */ 31,
 		/* V4L2_MPEG_VIDEO_H264_LEVEL_3_2   */ 32,
 		/* V4L2_MPEG_VIDEO_H264_LEVEL_4_0   */ 40,
+		/* V4L2_MPEG_VIDEO_H264_LEVEL_4_1   */ 41,
+		/* V4L2_MPEG_VIDEO_H264_LEVEL_4_2   */ 42,
+		/* V4L2_MPEG_VIDEO_H264_LEVEL_5_0   */ 50,
+		/* V4L2_MPEG_VIDEO_H264_LEVEL_5_1   */ 51,
+		/* V4L2_MPEG_VIDEO_H264_LEVEL_5_2   */ 52,
 	};
 	return t[lvl];
 }
@@ -2315,6 +2362,81 @@ static int vidioc_g_parm(struct file *file, void *priv,
 	return 0;
 }
 
+/* The encoder codes the whole source frame, there is no cropping */
+static int vidioc_g_selection(struct file *file, void *priv,
+			      struct v4l2_selection *sel)
+{
+	struct s5p_mfc_ctx *ctx = file_to_ctx(file);
+
+	if (sel->type != V4L2_BUF_TYPE_VIDEO_OUTPUT)
+		return -EINVAL;
+
+	switch (sel->target) {
+	case V4L2_SEL_TGT_CROP:
+	case V4L2_SEL_TGT_CROP_DEFAULT:
+	case V4L2_SEL_TGT_CROP_BOUNDS:
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	sel->r.left = 0;
+	sel->r.top = 0;
+	sel->r.width = ctx->img_width;
+	sel->r.height = ctx->img_height;
+
+	return 0;
+}
+
+static int vidioc_s_selection(struct file *file, void *priv,
+			      struct v4l2_selection *sel)
+{
+	if (sel->target != V4L2_SEL_TGT_CROP)
+		return -EINVAL;
+
+	return vidioc_g_selection(file, priv, sel);
+}
+
+static int vidioc_try_encoder_cmd(struct file *file, void *priv,
+				   struct v4l2_encoder_cmd *cmd)
+{
+	if (cmd->cmd != V4L2_ENC_CMD_STOP && cmd->cmd != V4L2_ENC_CMD_START)
+		return -EINVAL;
+	if (cmd->flags != 0)
+		return -EINVAL;
+
+	return 0;
+}
+
+static int vidioc_enum_framesizes(struct file *file, void *priv,
+				  struct v4l2_frmsizeenum *fsize)
+{
+	struct s5p_mfc_dev *dev = video_drvdata(file);
+	struct v4l2_format f = {
+		.fmt.pix_mp.pixelformat = fsize->pixel_format,
+	};
+	const struct s5p_mfc_fmt *fmt;
+
+	/* Only the limits of the MFC v12 are known here */
+	if (!IS_MFCV12(dev))
+		return -ENOTTY;
+
+	fmt = find_format(&f, MFC_FMT_ENC);
+	if (!fmt || !(dev->variant->version_bit & fmt->versions) ||
+	    fsize->index)
+		return -EINVAL;
+
+	fsize->type = V4L2_FRMSIZE_TYPE_STEPWISE;
+	fsize->stepwise.min_width = 32;
+	fsize->stepwise.max_width = 3840;
+	fsize->stepwise.step_width = 2;
+	fsize->stepwise.min_height = 32;
+	fsize->stepwise.max_height = 3840;
+	fsize->stepwise.step_height = 2;
+
+	return 0;
+}
+
 static int vidioc_encoder_cmd(struct file *file, void *priv,
 			      struct v4l2_encoder_cmd *cmd)
 {
@@ -2349,6 +2471,21 @@ static int vidioc_encoder_cmd(struct file *file, void *priv,
 				buf->flags |= MFC_BUF_FLAG_EOS;
 			spin_unlock_irqrestore(&dev->irqlock, flags);
 		}
+		break;
+	case V4L2_ENC_CMD_START:
+		if (cmd->flags != 0)
+			return -EINVAL;
+
+		/* Resume after a drain that has completed */
+		if (ctx->state == MFCINST_FINISHING)
+			return -EBUSY;
+		vb2_clear_last_buffer_dequeued(&ctx->vq_dst);
+		if (ctx->state != MFCINST_FINISHED)
+			return 0;
+		ctx->state = MFCINST_RUNNING;
+		if (s5p_mfc_ctx_ready(ctx))
+			set_work_bit_irqsave(ctx);
+		s5p_mfc_hw_call(dev->mfc_ops, try_run, dev);
 		break;
 	default:
 		return -EINVAL;
@@ -2388,6 +2525,10 @@ static const struct v4l2_ioctl_ops s5p_mfc_enc_ioctl_ops = {
 	.vidioc_s_parm = vidioc_s_parm,
 	.vidioc_g_parm = vidioc_g_parm,
 	.vidioc_encoder_cmd = vidioc_encoder_cmd,
+	.vidioc_g_selection = vidioc_g_selection,
+	.vidioc_s_selection = vidioc_s_selection,
+	.vidioc_try_encoder_cmd = vidioc_try_encoder_cmd,
+	.vidioc_enum_framesizes = vidioc_enum_framesizes,
 	.vidioc_subscribe_event = vidioc_subscribe_event,
 	.vidioc_unsubscribe_event = v4l2_event_unsubscribe,
 };
@@ -2497,14 +2638,14 @@ static int s5p_mfc_buf_init(struct vb2_buffer *vb)
 		i = vb->index;
 		ctx->src_bufs[i].b = vbuf;
 		ctx->src_bufs[i].cookie.raw.luma =
-					vb2_dma_contig_plane_dma_addr(vb, 0);
+					s5p_mfc_enc_src_addr(vb, 0);
 		ctx->src_bufs[i].cookie.raw.chroma =
-					vb2_dma_contig_plane_dma_addr(vb, 1);
+					s5p_mfc_enc_src_addr(vb, 1);
 		if (ctx->src_fmt->fourcc ==
 				V4L2_PIX_FMT_YUV420M || ctx->src_fmt->fourcc ==
 				V4L2_PIX_FMT_YVU420M)
 			ctx->src_bufs[i].cookie.raw.chroma_1 =
-					vb2_dma_contig_plane_dma_addr(vb, 2);
+					s5p_mfc_enc_src_addr(vb, 2);
 		ctx->src_bufs_cnt++;
 	} else {
 		mfc_err("invalid queue type: %d\n", vq->type);
@@ -2530,6 +2671,7 @@ static int s5p_mfc_buf_prepare(struct vb2_buffer *vb)
 			return -EINVAL;
 		}
 	} else if (vq->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
+		s5p_mfc_sync_import(vb, false);
 		ret = check_vb_with_fmt(ctx->src_fmt, vb);
 		if (ret < 0)
 			return ret;
@@ -2553,6 +2695,13 @@ static int s5p_mfc_buf_prepare(struct vb2_buffer *vb)
 		return -EINVAL;
 	}
 	return 0;
+}
+
+static void s5p_mfc_buf_finish(struct vb2_buffer *vb)
+{
+	/* the encoded stream, about to be read */
+	if (vb->vb2_queue->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE)
+		s5p_mfc_sync_import(vb, true);
 }
 
 static int s5p_mfc_start_streaming(struct vb2_queue *q, unsigned int count)
@@ -2654,6 +2803,7 @@ static const struct vb2_ops s5p_mfc_enc_qops = {
 	.queue_setup		= s5p_mfc_queue_setup,
 	.buf_init		= s5p_mfc_buf_init,
 	.buf_prepare		= s5p_mfc_buf_prepare,
+	.buf_finish		= s5p_mfc_buf_finish,
 	.start_streaming	= s5p_mfc_start_streaming,
 	.stop_streaming		= s5p_mfc_stop_streaming,
 	.buf_queue		= s5p_mfc_buf_queue,
@@ -2713,10 +2863,17 @@ int s5p_mfc_enc_ctrls_setup(struct s5p_mfc_ctx *ctx)
 			if ((controls[i].type == V4L2_CTRL_TYPE_MENU) ||
 				(controls[i].type ==
 					V4L2_CTRL_TYPE_INTEGER_MENU)) {
+				s64 max = controls[i].maximum;
+
+				/* Only MFC v12 goes past H.264 level 4.0 */
+				if (controls[i].id == V4L2_CID_MPEG_VIDEO_H264_LEVEL &&
+				    !IS_MFCV12(ctx->dev))
+					max = V4L2_MPEG_VIDEO_H264_LEVEL_4_0;
+
 				ctx->ctrls[i] = v4l2_ctrl_new_std_menu(
 					&ctx->ctrl_handler,
 					&s5p_mfc_enc_ctrl_ops, controls[i].id,
-					controls[i].maximum, 0,
+					max, 0,
 					controls[i].default_value);
 			} else {
 				ctx->ctrls[i] = v4l2_ctrl_new_std(

@@ -1595,6 +1595,9 @@ static int s5p_mfc_set_enc_params_vp8(struct s5p_mfc_ctx *ctx)
 	}
 	reg |= (val & 0xF) << 3;
 	reg |= (p_vp8->num_ref & 0x2);
+	/* V4L2 wants bare VP8 frames, not each one behind an IVF frame header */
+	if (IS_MFCV12(dev))
+		reg |= 0x1 << 12;
 	writel(reg, mfc_regs->e_vp8_options);
 
 	mfc_debug_leave();
@@ -2031,12 +2034,16 @@ static inline int s5p_mfc_run_enc_frame(struct s5p_mfc_ctx *ctx)
 			s5p_mfc_set_enc_frame_buffer_v6(ctx, 0, 0, 0);
 			ctx->state = MFCINST_FINISHING;
 		} else {
-			src_y_addr = vb2_dma_contig_plane_dma_addr(&src_mb->b->vb2_buf, 0);
-			src_c_addr = vb2_dma_contig_plane_dma_addr(&src_mb->b->vb2_buf, 1);
+			/* userspace places the planes with data_offset */
+			src_y_addr = vb2_dma_contig_plane_dma_addr(&src_mb->b->vb2_buf, 0) +
+				     src_mb->b->vb2_buf.planes[0].data_offset;
+			src_c_addr = vb2_dma_contig_plane_dma_addr(&src_mb->b->vb2_buf, 1) +
+				     src_mb->b->vb2_buf.planes[1].data_offset;
 			if (ctx->src_fmt->fourcc == V4L2_PIX_FMT_YUV420M || ctx->src_fmt->fourcc ==
 					V4L2_PIX_FMT_YVU420M)
 				src_c_1_addr = vb2_dma_contig_plane_dma_addr
-					(&src_mb->b->vb2_buf, 2);
+					(&src_mb->b->vb2_buf, 2) +
+					src_mb->b->vb2_buf.planes[2].data_offset;
 			else
 				src_c_1_addr = 0;
 
