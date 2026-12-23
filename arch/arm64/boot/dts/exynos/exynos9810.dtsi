@@ -183,7 +183,11 @@
 	g3d_opp_table: opp-table-g3d {
 		compatible = "operating-points-v2";
 
-		opp-260000000 { opp-hz = /bits/ 64 <260000000>; };
+		opp-260000000 {
+			opp-hz = /bits/ 64 <260000000>;
+			/* what an idle GPU asks of MIF depends on its speed */
+			opp-suspend;
+		};
 		opp-299000000 { opp-hz = /bits/ 64 <299000000>; };
 		opp-338000000 { opp-hz = /bits/ 64 <338000000>; };
 		opp-455000000 { opp-hz = /bits/ 64 <455000000>; };
