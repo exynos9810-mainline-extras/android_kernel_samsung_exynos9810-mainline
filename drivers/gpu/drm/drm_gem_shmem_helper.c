@@ -858,6 +858,15 @@ static struct sg_table *drm_gem_shmem_get_pages_sgt_locked(struct drm_gem_shmem_
 	if (ret)
 		goto err_free_sgt;
 
+	/*
+	 * The pages were zeroed through the cached linear map and the mapping
+	 * above only cleans those lines. Write-combined stores from some CPUs,
+	 * the Cortex-A55 of the Exynos9810 for one, can still hit a line left
+	 * behind, where a non-coherent device never sees the data. Invalidate.
+	 */
+	if (shmem->map_wc)
+		dma_sync_sgtable_for_cpu(obj->dev->dev, sgt, DMA_FROM_DEVICE);
+
 	shmem->sgt = sgt;
 
 	return sgt;
