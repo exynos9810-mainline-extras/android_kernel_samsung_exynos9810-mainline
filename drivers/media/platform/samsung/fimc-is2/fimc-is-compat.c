@@ -199,17 +199,20 @@ static int fimc_is_qos_cpu(enum fimc_is_qos_class class)
  * camera. It cannot lower a clock again, as the framework forgets the rate that
  * was asked for before the minimum raised it, so remember that rate and set it
  * back. Without an earlier vote, fall back to the lowest rate the 4.9 kernel ran
- * the domain at.
+ * the domain at. While the camera has a vote, a domain may also need more than
+ * it asks for.
  */
 static struct fimc_is_qos_domain {
 	const char *name;
 	unsigned long floor_khz;
+	unsigned long active_khz;
 	struct clk *clk;
 	unsigned long base;
 	bool voted;
 } fimc_is_qos_domains[] = {
 	[PM_QOS_DEVICE_THROUGHPUT] = { "int", 107000 },
-	[PM_QOS_INTCAM_THROUGHPUT] = { "intcam", 630000 },
+	/* the ISP buses run at 466 MHz: the 4.9 kernel's level for that is 690 */
+	[PM_QOS_INTCAM_THROUGHPUT] = { "intcam", 630000, 690000 },
 	[PM_QOS_CAM_THROUGHPUT] = { "cam", 590000 },
 	[PM_QOS_BUS_THROUGHPUT] = { "mif", 208000 },
 };
@@ -254,7 +257,7 @@ static void fimc_is_qos_vote(enum fimc_is_qos_class class, s32 khz)
 		d->voted = true;
 	}
 
-	min = khz * 1000UL;
+	min = khz ? max_t(unsigned long, khz, d->active_khz) * 1000UL : 0;
 	rate = max3(min, d->base, d->floor_khz * 1000);
 	ret = clk_set_min_rate(d->clk, min);
 	if (!ret)
