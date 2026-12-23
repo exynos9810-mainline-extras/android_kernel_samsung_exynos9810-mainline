@@ -681,6 +681,8 @@ struct s5p_mfc_ctx {
 
 	struct s5p_mfc_priv_buf bank1;
 	struct s5p_mfc_priv_buf bank2;
+	/* allocates the encoder's bank1, which may not be done from the interrupt */
+	struct work_struct enc_alloc_work;
 
 	enum s5p_mfc_queue_state capture_state;
 	enum s5p_mfc_queue_state output_state;

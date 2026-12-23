@@ -29,6 +29,7 @@
 #include "s5p_mfc_intr.h"
 #include "s5p_mfc_iommu.h"
 #include "s5p_mfc_opr.h"
+#include "s5p_mfc_opr_v6.h"
 #include "s5p_mfc_cmd.h"
 #include "s5p_mfc_pm.h"
 
@@ -860,6 +861,7 @@ static int s5p_mfc_open(struct file *file)
 		goto err_alloc;
 	}
 	init_waitqueue_head(&ctx->queue);
+	INIT_WORK(&ctx->enc_alloc_work, s5p_mfc_enc_alloc_work);
 	v4l2_fh_init(&ctx->fh, vdev);
 	v4l2_fh_add(&ctx->fh, file);
 	ctx->dev = dev;
@@ -1080,10 +1082,12 @@ static int s5p_mfc_release(struct file *file)
 	/* vdev is gone if dev is null */
 	if (dev)
 		v4l2_fh_exit(&ctx->fh);
-	kfree(ctx);
 	mfc_debug_leave();
 	if (dev)
 		mutex_unlock(&dev->mfc_mutex);
+	/* it takes mfc_mutex, so wait for it outside */
+	cancel_work_sync(&ctx->enc_alloc_work);
+	kfree(ctx);
 
 	return 0;
 }
