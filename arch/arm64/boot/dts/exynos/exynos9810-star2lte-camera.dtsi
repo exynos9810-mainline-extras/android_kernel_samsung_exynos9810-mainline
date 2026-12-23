@@ -1376,3 +1376,71 @@
 		flash-gpio = <&gpg3 5 GPIO_ACTIVE_HIGH>;
 	};
 };
+
+&pinctrl_peric1 {
+	/* SPI of the rear calibration FROM (spi@10850000) */
+	cam_from_bus: cam-from-bus-pins {
+		samsung,pins = "gpc1-0", "gpc1-1", "gpc1-2";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+
+	cam_from_bus_idle: cam-from-bus-idle-pins {
+		samsung,pins = "gpc1-0", "gpc1-1", "gpc1-2";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+		samsung,pin-val = <0>;
+	};
+
+	/* Low while the FROM is unpowered, high (deselected) before a read */
+	cam_from_cs_idle: cam-from-cs-idle-pins {
+		samsung,pins = "gpc1-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+		samsung,pin-val = <0>;
+	};
+
+	cam_from_cs: cam-from-cs-pins {
+		samsung,pins = "gpc1-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-val = <1>;
+	};
+};
+
+&soc {
+	cam_from_spi: spi@10850000 {
+		compatible = "samsung,exynos9810-cam-spi";
+		reg = <0x10850000 0x100>;
+		interrupts = <GIC_SPI 423 IRQ_TYPE_LEVEL_HIGH>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_SPI_CAM0_IPCLKPORT_PCLK>,
+			 <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_SPI_CAM0_IPCLKPORT_IPCLK>;
+		clock-names = "spi", "spi_busclk0";
+		/* the divider behind spi_busclk0 runs from 26 MHz otherwise */
+		assigned-clocks = <&cmu_peric1 CLK_MUX_CLKCMU_PERIC1_IP_USER>;
+		assigned-clock-parents = <&cmu_top CLK_CLKCMU_PERIC1_IP>;
+		/* the camera driver switches between these around each read */
+		pinctrl-names = "default", "spi_out", "spi_fn";
+		pinctrl-0 = <&cam_from_bus>;
+		pinctrl-1 = <&cam_from_bus_idle>;
+		pinctrl-2 = <&cam_from_bus>;
+		num-cs = <1>;
+		cs-gpios = <&gpc1 3 GPIO_ACTIVE_LOW>;
+
+		flash@0 {
+			compatible = "samsung,fimc_is_spi0";
+			reg = <0>;
+			spi-max-frequency = <50000000>;
+			pinctrl-names = "ssn_out", "ssn_fn";
+			pinctrl-0 = <&cam_from_cs_idle>;
+			pinctrl-1 = <&cam_from_cs>;
+			use_spi_pinctrl;
+
+			controller-data {
+				samsung,spi-feedback-delay = <1>;
+			};
+		};
+	};
+};
