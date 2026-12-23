@@ -31,6 +31,20 @@
 	model_info-hw_rev = <26>;
 	model_info-hw_rev_end = <255>;
 
+	/*
+	 * Userspace addresses I2C devices by bus number, so keep the numbers
+	 * independent of the order in which the controllers probe.
+	 */
+	aliases {
+		i2c0 = &hsi2c_peric1_11;
+		i2c1 = &hsi2c_peric1_10;
+		i2c2 = &hsi2c_peric1_7;
+		i2c3 = &hsi2c_peric1_8;
+		i2c4 = &hsi2c_peric0_3;
+		i2c5 = &hsi2c_cmgp40;
+		i2c6 = &hsi2c_cam_iris;
+	};
+
 	ufs_vcc: regulator-ufs-vcc {
 		compatible = "regulator-fixed";
 		regulator-name = "ufs-vcc";
