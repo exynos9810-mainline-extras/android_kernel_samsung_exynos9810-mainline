@@ -604,23 +604,25 @@ static int exynos9810_cpuhp_online(unsigned int cpu)
 	return exynos9810_cpuhp_prepare(cpu);
 }
 
-static int exynos9810_cpuhp_offline(unsigned int cpu)
+/*
+ * Runs on the dying CPU with interrupts off. Once CPU_INFORM says C2 and the
+ * PMU event is enabled, the next WFI cuts the core's power. Only the WFI in
+ * PSCI CPU_OFF may be that one, because the firmware cleans the caches first.
+ * Armed any earlier, an idling core loses its dirty lines.
+ */
+static int exynos9810_cpuhp_dying(unsigned int cpu)
 {
 	struct exynos_pmu_context *context = READ_ONCE(pmu_context);
 	int ret;
 
 	if (!context || !context->pmuintrgen ||
 	    !context->exynos9810_cpu_ready)
-		return -ENODEV;
+		return 0;
 
-	mutex_lock(&context->exynos9810_cpu_lock);
 	ret = __exynos9810_cpu_power_off(context, cpu);
-	mutex_unlock(&context->exynos9810_cpu_lock);
-	if (ret)
-		dev_err(context->dev,
-			"CPU%u power-off handshake failed: %d\n", cpu, ret);
+	WARN(ret, "CPU%u power-off handshake failed: %d\n", cpu, ret);
 
-	return ret;
+	return 0;
 }
 
 static int exynos9810_cpuhp_unprepare(unsigned int cpu)
@@ -638,6 +640,7 @@ static void exynos9810_remove_cpuhp(void *data)
 	struct exynos_pmu_context *context = data;
 
 	cpuhp_remove_state_nocalls(context->exynos9810_online_state);
+	cpuhp_remove_state_nocalls(CPUHP_AP_EXYNOS9810_CPU_POWER_STARTING);
 	cpuhp_remove_state_nocalls(context->exynos9810_prepare_state);
 }
 
@@ -668,11 +671,19 @@ static int exynos9810_setup_cpuhp(struct device *dev)
 		return ret;
 	context->exynos9810_prepare_state = ret;
 
+	ret = cpuhp_setup_state_nocalls(CPUHP_AP_EXYNOS9810_CPU_POWER_STARTING,
+					"soc/exynos9810:dying",
+					NULL, exynos9810_cpuhp_dying);
+	if (ret < 0) {
+		cpuhp_remove_state_nocalls(context->exynos9810_prepare_state);
+		return ret;
+	}
+
 	ret = cpuhp_setup_state(CPUHP_AP_ONLINE_DYN,
 				"soc/exynos9810:online",
-				exynos9810_cpuhp_online,
-				exynos9810_cpuhp_offline);
+				exynos9810_cpuhp_online, NULL);
 	if (ret < 0) {
+		cpuhp_remove_state_nocalls(CPUHP_AP_EXYNOS9810_CPU_POWER_STARTING);
 		cpuhp_remove_state_nocalls(context->exynos9810_prepare_state);
 		return ret;
 	}

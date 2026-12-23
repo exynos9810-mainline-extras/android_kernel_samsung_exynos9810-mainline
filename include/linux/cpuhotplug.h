@@ -130,6 +130,8 @@ enum cpuhp_state {
 	 */
 	CPUHP_AP_IDLE_DEAD,
 	CPUHP_AP_OFFLINE,
+	/* Torn down last: the core must not idle once power-off is armed. */
+	CPUHP_AP_EXYNOS9810_CPU_POWER_STARTING,
 	CPUHP_AP_CACHECTRL_STARTING,
 	CPUHP_AP_SCHED_STARTING,
 	CPUHP_AP_RCUTREE_DYING,
