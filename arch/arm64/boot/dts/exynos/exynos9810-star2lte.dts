@@ -764,6 +764,35 @@
 			};
 		};
 	};
+
+	/*
+	 * Accelerometer, gyroscope, magnetometer, barometer, light and proximity
+	 * sensors, read out by the sensor hub in the GNSS receiver. The values
+	 * are the ones of Samsung's device tree.
+	 */
+	sensorhub {
+		compatible = "samsung,bcm477x-sensorhub";
+		pinctrl-names = "default";
+		pinctrl-0 = <&ssp_batch_wake &ssp_shub_int>;
+
+		ssp-batch-wake-irq = <&gpa0 5 GPIO_ACTIVE_HIGH>;
+		ssp-shub-int = <&gpa4 0 GPIO_ACTIVE_HIGH>;
+		ssp-vdd-mcu-1p8 = "vdd_mcu_1p8";
+		ssp-ap-rev = <1>;
+		ssp-acc-position = <7>;
+		ssp-mag-position = <5>;
+		ssp-mag-type = <1>;
+		ssp-glass-type = <0>;
+		ssp-mag-array = [c6 52 7a d0 93 80 ff 29 d1
+				 37 e9 30 68 1e ff aa ff bd
+				 02 fc bd fc 7c b1 0a 97 94];
+		ssp-thermi-up = /bits/ 16 <0x0bc2 0x0ba5 0x0b79 0x0b53 0x0b18 0x0ad3 0x0a7a 0x0a16
+				0x09a6 0x092c 0x089b 0x0805 0x0775 0x06cc 0x062f 0x058c
+				0x04fd 0x0469 0x03eb 0x0386 0x0324 0x02a6 0x0259>;
+		ssp-thermi-sub = /bits/ 16 <0x0bc4 0x0ba6 0x0b7e 0x0b56 0x0b18 0x0ad0 0x0a78 0x0a14
+				0x09a3 0x0928 0x0895 0x07fd 0x0771 0x06cc 0x062e 0x058d
+				0x04fe 0x046a 0x03ec 0x0385 0x0323 0x02a0 0x0264>;
+	};
 };
 
 &oscclk {
@@ -771,6 +800,18 @@
 };
 
 &pinctrl_alive {
+	ssp_batch_wake: ssp-batch-wake-pins {
+		samsung,pins = "gpa0-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+
+	ssp_shub_int: ssp-shub-int-pins {
+		samsung,pins = "gpa4-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+	};
+
 	key_power: key-power-pins {
 		samsung,pins = "gpa2-4";
 		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
