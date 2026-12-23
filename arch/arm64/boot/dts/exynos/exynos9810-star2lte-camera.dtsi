@@ -3,8 +3,8 @@
  * Galaxy S9+ (star2lte) camera subsystem: the FIMC-IS2 ISP, the CSIS D-PHYs
  * and the iris (S5K5F1) sensor module, ported from the stock device tree.
  *
- * Only the iris module is described so far. Its power sequence needs the
- * three IRIS rails of the S2MPS18 (see exynos9810-star2lte-regulators.dtsi).
+ * The iris module's power sequence needs the three IRIS rails of the S2MPS18
+ * (see exynos9810-star2lte-regulators.dtsi).
  */
 
 #include <dt-bindings/clock/samsung,exynos9810.h>
@@ -970,5 +970,409 @@
 
 		internal_vc {
 		};
+	};
+};
+
+/*
+ * Rear cameras: the S5K2L3 main sensor with its dual aperture, focus actuator
+ * and stabiliser, and the S5K3M3 telephoto with its actuator. Each part of a
+ * camera sits on one of the four dedicated camera I2C blocks.
+ */
+&pinctrl_peric1 {
+	hsi2c_cam0_bus: hsi2c-cam0-bus-pins {
+		samsung,pins = "gpc0-0", "gpc0-1";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+	};
+
+	hsi2c_cam0_bus_in: hsi2c-cam0-bus-in-pins {
+		samsung,pins = "gpc0-0", "gpc0-1";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+	};
+
+	hsi2c_cam1_bus: hsi2c-cam1-bus-pins {
+		samsung,pins = "gpc0-2", "gpc0-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+	};
+
+	hsi2c_cam1_bus_in: hsi2c-cam1-bus-in-pins {
+		samsung,pins = "gpc0-2", "gpc0-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+	};
+
+	hsi2c_cam2_bus: hsi2c-cam2-bus-pins {
+		samsung,pins = "gpc0-4", "gpc0-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+	};
+
+	hsi2c_cam2_bus_in: hsi2c-cam2-bus-in-pins {
+		samsung,pins = "gpc0-4", "gpc0-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+	};
+
+	hsi2c_cam3_bus: hsi2c-cam3-bus-pins {
+		samsung,pins = "gpc0-6", "gpc0-7";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+	};
+
+	hsi2c_cam3_bus_in: hsi2c-cam3-bus-in-pins {
+		samsung,pins = "gpc0-6", "gpc0-7";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+	};
+
+	/* CIS_CLK0: the master clock of both rear sensors */
+	fimc_is_mclk0_out: fimc-is-mclk0-out-pins {
+		samsung,pins = "gpc1-4";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+	};
+
+	fimc_is_mclk0_fn: fimc-is-mclk0-fn-pins {
+		samsung,pins = "gpc1-4";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+	};
+};
+
+&pinctrl_cmgp {
+	hsi2c_cam_pmic_bus: hsi2c-cam-pmic-bus-pins {
+		samsung,pins = "gpm0-0", "gpm1-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+&soc {
+	/* USI wrapper of the CMGP USI0 block: i2c@14300000 */
+	usi_cmgp0: usi@14212000 {
+		compatible = "samsung,exynos-usi-v2";
+		reg = <0x14212000 0x4>;
+		usi_v2_mode = "i2c";
+	};
+
+	/* the camera PMIC of the main sensor's rails */
+	i2c@14300000 {
+		compatible = "samsung,exynos7-hsi2c";
+		reg = <0x14300000 0x1000>;
+		interrupts = <GIC_SPI 0 IRQ_TYPE_LEVEL_HIGH>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		clocks = <&cmu_cmgp CLK_DIV_CLK_USI_CMGP00>,
+			 <&cmu_cmgp CLK_GOUT_BLK_CMGP_UID_USI_CMGP00_IPCLKPORT_PCLK>;
+		clock-names = "hsi2c", "hsi2c_pclk";
+		samsung,usi-i2c-v2;
+		samsung,scl-clk-stretching;
+		samsung,check-transdone-int;
+		pinctrl-names = "default";
+		pinctrl-0 = <&hsi2c_cam_pmic_bus>;
+
+		pmic@56 {
+			compatible = "samsung,s2mpb03";
+			reg = <0x56>;
+			samsung,disable-ldo2-remote-sense;
+			/* fast slew on the second DRAM discharge only */
+			samsung,ldo-slew2 = /bits/ 8 <0x02>;
+
+			regulators {
+				s2mpb03_ldo1: s2mpb03-ldo1 {
+					regulator-name = "VDDD_1.0V_CAM";
+					regulator-min-microvolt = <975000>;
+					regulator-max-microvolt = <1025000>;
+				};
+
+				s2mpb03_ldo2: s2mpb03-ldo2 {
+					regulator-name = "VDDQ_1.1V_CAM";
+					regulator-min-microvolt = <1100000>;
+					regulator-max-microvolt = <1100000>;
+				};
+
+				s2mpb03_ldo3: s2mpb03-ldo3 {
+					regulator-name = "VDDIO_1.8V_CAM";
+					regulator-min-microvolt = <1800000>;
+					regulator-max-microvolt = <1800000>;
+				};
+
+				s2mpb03_ldo4: s2mpb03-ldo4 {
+					regulator-name = "VDDD_RET_1.0V_CAM";
+					regulator-min-microvolt = <700000>;
+					regulator-max-microvolt = <1025000>;
+				};
+
+				s2mpb03_ldo5: s2mpb03-ldo5 {
+					regulator-name = "VDDA_2.15V_CAM";
+					regulator-min-microvolt = <2150000>;
+					regulator-max-microvolt = <2150000>;
+				};
+
+				s2mpb03_ldo6: s2mpb03-ldo6 {
+					regulator-name = "VDDA_2.95V_CAM";
+					regulator-min-microvolt = <2950000>;
+					regulator-max-microvolt = <2950000>;
+				};
+
+				s2mpb03_ldo7: s2mpb03-ldo7 {
+					regulator-name = "VDD_VM_2.8V_OIS";
+					regulator-min-microvolt = <2800000>;
+					regulator-max-microvolt = <2800000>;
+				};
+			};
+		};
+	};
+
+	/* main sensor */
+	hsi2c_cam0: i2c@10860000 {
+		compatible = "samsung,exynos7-hsi2c";
+		reg = <0x10860000 0x1000>;
+		interrupts = <GIC_SPI 424 IRQ_TYPE_LEVEL_HIGH>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_I2C_CAM0_IPCLKPORT_IPCLK>,
+			 <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_I2C_CAM0_IPCLKPORT_PCLK>;
+		clock-names = "hsi2c", "hsi2c_pclk";
+		samsung,usi-i2c-v2;
+		samsung,scl-clk-stretching;
+		samsung,check-transdone-int;
+		samsung,reset-before-trans;
+		clock-frequency = <400000>;
+		pinctrl-names = "default", "on_i2c", "off_i2c";
+		pinctrl-0 = <&hsi2c_cam0_bus_in>;
+		pinctrl-1 = <&hsi2c_cam0_bus>;
+		pinctrl-2 = <&hsi2c_cam0_bus_in>;
+
+		fimc-is-2l3@10 {
+			compatible = "samsung,exynos5-fimc-is-cis-2l3";
+			reg = <0x10>;
+			id = <0>;
+			setfile = "setB";
+		};
+	};
+
+	/* main actuator, stabiliser and aperture */
+	hsi2c_cam1: i2c@10870000 {
+		compatible = "samsung,exynos7-hsi2c";
+		reg = <0x10870000 0x1000>;
+		interrupts = <GIC_SPI 425 IRQ_TYPE_LEVEL_HIGH>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_I2C_CAM1_IPCLKPORT_IPCLK>,
+			 <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_I2C_CAM1_IPCLKPORT_PCLK>;
+		clock-names = "hsi2c", "hsi2c_pclk";
+		samsung,usi-i2c-v2;
+		samsung,scl-clk-stretching;
+		samsung,check-transdone-int;
+		samsung,reset-before-trans;
+		clock-frequency = <400000>;
+		pinctrl-names = "default", "on_i2c", "off_i2c";
+		pinctrl-0 = <&hsi2c_cam1_bus_in>;
+		pinctrl-1 = <&hsi2c_cam1_bus>;
+		pinctrl-2 = <&hsi2c_cam1_bus_in>;
+
+		fimc-is-actuator@c {
+			compatible = "samsung,exynos5-fimc-is-actuator-ak737x";
+			reg = <0xc>;
+			id = <0>;
+			vendor_product_id = <243 14 3 9 3 14>;
+			vendor_first_pos = <120>;
+			vendor_first_delay = <2000>;
+			vendor_use_sleep_mode;
+		};
+
+		ois@24 {
+			compatible = "samsung,exynos5-fimc-is-ois-rumbaS6";
+			reg = <0x24>;
+			id = <0 2>;
+		};
+
+		aperture@4c {
+			compatible = "samsung,exynos5-fimc-is-aperture-ak7372";
+			reg = <0x4c>;
+			id = <0>;
+		};
+	};
+
+	/* telephoto sensor */
+	hsi2c_cam2: i2c@10880000 {
+		compatible = "samsung,exynos7-hsi2c";
+		reg = <0x10880000 0x1000>;
+		interrupts = <GIC_SPI 426 IRQ_TYPE_LEVEL_HIGH>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_I2C_CAM2_IPCLKPORT_IPCLK>,
+			 <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_I2C_CAM2_IPCLKPORT_PCLK>;
+		clock-names = "hsi2c", "hsi2c_pclk";
+		samsung,usi-i2c-v2;
+		samsung,scl-clk-stretching;
+		samsung,check-transdone-int;
+		samsung,reset-before-trans;
+		clock-frequency = <400000>;
+		pinctrl-names = "default", "on_i2c", "off_i2c";
+		pinctrl-0 = <&hsi2c_cam2_bus_in>;
+		pinctrl-1 = <&hsi2c_cam2_bus>;
+		pinctrl-2 = <&hsi2c_cam2_bus_in>;
+
+		fimc-is-3m3@2d {
+			compatible = "samsung,exynos5-fimc-is-cis-3m3";
+			reg = <0x2d>;
+			id = <2>;
+			setfile = "setA";
+		};
+	};
+
+	/* telephoto actuator */
+	hsi2c_cam3: i2c@10890000 {
+		compatible = "samsung,exynos7-hsi2c";
+		reg = <0x10890000 0x1000>;
+		interrupts = <GIC_SPI 427 IRQ_TYPE_LEVEL_HIGH>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_I2C_CAM3_IPCLKPORT_IPCLK>,
+			 <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_I2C_CAM3_IPCLKPORT_PCLK>;
+		clock-names = "hsi2c", "hsi2c_pclk";
+		samsung,usi-i2c-v2;
+		samsung,scl-clk-stretching;
+		samsung,check-transdone-int;
+		samsung,reset-before-trans;
+		clock-frequency = <400000>;
+		pinctrl-names = "default", "on_i2c", "off_i2c";
+		pinctrl-0 = <&hsi2c_cam3_bus_in>;
+		pinctrl-1 = <&hsi2c_cam3_bus>;
+		pinctrl-2 = <&hsi2c_cam3_bus_in>;
+
+		fimc-is-actuator@f {
+			compatible = "samsung,exynos5-fimc-is-actuator-ak737x";
+			reg = <0xf>;
+			id = <2>;
+			vendor_product_id = <243 14 3 9 3 14>;
+			vendor_first_pos = <120>;
+			vendor_first_delay = <2000>;
+			vendor_use_sleep_mode;
+		};
+	};
+};
+
+/ {
+	rear_sensor: fimc-is-sensor-rear {
+		compatible = "samsung,sensor-module-2l3";
+		pinctrl-names = "pin0", "pin1", "pin2", "pin3", "release";
+		pinctrl-0 = <>;
+		pinctrl-1 = <&fimc_is_mclk0_out>;
+		pinctrl-2 = <&fimc_is_mclk0_fn>;
+		pinctrl-3 = <&fimc_is_mclk0_fn>;
+		pinctrl-4 = <>;
+		position = <0>;
+		id = <0>;
+		mclk_ch = <0>;
+		sensor_i2c_ch = <0>;
+		power_seq_id = <1>;
+		gpio_mclk = <&gpc1 4 GPIO_ACTIVE_HIGH>;
+		gpio_reset = <&gpg2 6 GPIO_ACTIVE_HIGH>;
+		gpio_ois_reset = <&gpg0 6 GPIO_ACTIVE_HIGH>;
+		VDDD_RET_1.0V_CAM-supply = <&s2mpb03_ldo4>;
+		VDDA_2.95V_CAM-supply = <&s2mpb03_ldo6>;
+		VDDA_2.15V_CAM-supply = <&s2mpb03_ldo5>;
+		VDDD_1.0V_CAM-supply = <&s2mpb03_ldo1>;
+		VDDAF_COMMON_CAM-supply = <&s2mpb02_ldo14>;
+		VDDIO_1.8V_CAM-supply = <&s2mpb03_ldo3>;
+		VDDQ_1.1V_CAM-supply = <&s2mpb03_ldo2>;
+		VDDD_1.8V_OIS-supply = <&s2mpb02_ldo10>;
+		VDD_VM_2.8V_OIS-supply = <&s2mpb03_ldo7>;
+		VDDD_2.8V_OIS-supply = <&s2mpb02_ldo15>;
+		VDDAF_2.8V_SUB-supply = <&s2mpb02_ldo12>;
+		VDDIO_1.8V_SUB-supply = <&s2mpb02_ldo7>;
+
+		af {
+			product_name = <18>;	/* AK737X */
+			i2c_ch = <1>;
+		};
+
+		flash {
+			product_name = <11>;	/* S2MPB02 */
+		};
+
+		ois {
+			product_name = <2>;
+			i2c_addr = <0x48>;
+			i2c_ch = <1>;
+		};
+
+		aperture {
+			product_name = <1>;
+			i2c_addr = <0x98>;
+			i2c_ch = <1>;
+		};
+
+		internal_vc {
+			vc_list = <2 2 0 3 3 0>;
+		};
+	};
+
+	tele_sensor: fimc-is-sensor-tele {
+		compatible = "samsung,sensor-module-3m3";
+		pinctrl-names = "pin0", "pin1", "pin2", "release";
+		pinctrl-0 = <>;
+		pinctrl-1 = <&fimc_is_mclk0_out>;
+		pinctrl-2 = <&fimc_is_mclk0_fn>;
+		pinctrl-3 = <>;
+		position = <2>;
+		id = <2>;
+		mclk_ch = <0>;
+		sensor_i2c_ch = <2>;
+		gpio_mclk = <&gpc1 4 GPIO_ACTIVE_HIGH>;
+		gpio_reset = <&gpg2 7 GPIO_ACTIVE_HIGH>;
+		gpio_ois_reset = <&gpg0 6 GPIO_ACTIVE_HIGH>;
+		VDDA_2.8V_SUB-supply = <&s2mpb02_ldo11>;
+		VDDD_1.05V_SUB-supply = <&s2mpb02_ldo3>;
+		VDDAF_2.8V_SUB-supply = <&s2mpb02_ldo12>;
+		VDDIO_1.8V_SUB-supply = <&s2mpb02_ldo7>;
+		VDDD_1.8V_OIS-supply = <&s2mpb02_ldo10>;
+		VDD_VM_2.8V_OIS-supply = <&s2mpb03_ldo7>;
+		VDDD_2.8V_OIS-supply = <&s2mpb02_ldo15>;
+
+		af {
+			product_name = <18>;
+			i2c_ch = <3>;
+		};
+
+		flash {
+			product_name = <11>;
+		};
+
+		preprocessor {
+			product_name = <100>;	/* none */
+		};
+
+		ois {
+			product_name = <2>;
+			i2c_addr = <0x48>;
+			i2c_ch = <1>;
+		};
+
+		internal_vc {
+			vc_list = <1 1 0>;
+		};
+	};
+
+	fimc-is-flash {
+		compatible = "samsung,sensor-flash-s2mpb02";
+		id = <0 2>;
+		torch-gpio = <&gpg2 4 GPIO_ACTIVE_HIGH>;
+		flash-gpio = <&gpg3 5 GPIO_ACTIVE_HIGH>;
 	};
 };
