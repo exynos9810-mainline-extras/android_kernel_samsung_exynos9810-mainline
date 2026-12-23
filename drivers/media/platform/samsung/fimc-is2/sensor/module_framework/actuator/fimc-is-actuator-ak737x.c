@@ -594,8 +594,11 @@ int sensor_ak737x_actuator_probe(struct i2c_client *client)
 	struct device *dev;
 	struct device_node *dnode;
 
-	WARN_ON(!fimc_is_dev);
 	WARN_ON(!client);
+
+	/* the camera core may probe later */
+	if (!fimc_is_dev)
+		return -EPROBE_DEFER;
 
 	core = fimc_is_get_core();
 	if (!core) {
