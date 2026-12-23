@@ -25,6 +25,7 @@
 #include <linux/workqueue.h>
 #include <linux/delay.h>
 #include <linux/suspend.h>
+#include <linux/ratelimit.h>
 
 #include <sound/soc.h>
 #include <sound/soc-dapm.h>
@@ -123,13 +124,19 @@ struct abox_data *abox_get_abox_data(void)
 	return p_abox_data;
 }
 
+static int abox_cpu_enable(bool enable);
+
 static int abox_iommu_fault_handler(
 		struct iommu_domain *domain, struct device *dev,
 		unsigned long fault_addr, int fault_flags, void *token)
 {
 	struct abox_data *data = token;
+	static DEFINE_RATELIMIT_STATE(fault_rs, 60 * HZ, 1);
 
-	abox_dbg_print_gpr(&data->pdev->dev, data);
+	if (__ratelimit(&fault_rs))
+		abox_dbg_print_gpr(&data->pdev->dev, data);
+	/* Calliope retries the access for ever, so stop it */
+	abox_cpu_enable(false);
 	return 0;
 }
 
@@ -4803,6 +4810,9 @@ static irqreturn_t abox_registered_ipc_handler(struct device *dev,
 	return ret;
 }
 
+/* one dump a minute of a crashed Calliope */
+static DEFINE_RATELIMIT_STATE(abort_rs, 60 * HZ, 1);
+
 static void abox_system_ipc_handler(struct device *dev,
 		struct abox_data *data, ABOX_IPC_MSG *msg)
 {
@@ -4918,6 +4928,13 @@ static void abox_system_ipc_handler(struct device *dev,
 			type = "unknown error";
 			break;
 		}
+		/*
+		 * A crashed Calliope can report without end, and dumping its
+		 * state from here each time locks up the CPU.
+		 */
+		if (!__ratelimit(&abort_rs))
+			break;
+
 		dev_err(dev, "%s(%08X, %08X, %08X) is reported from calliope\n",
 				type, system_msg->param1, system_msg->param2,
 				system_msg->param3);
@@ -4951,6 +4968,10 @@ static void abox_system_ipc_handler(struct device *dev,
 			break;
 		}
 		abox_failsafe_report(dev);
+		/* a core that took an abort goes on reporting it for ever */
+		if (system_msg->param1 == 1 || system_msg->param1 == 2 ||
+		    system_msg->param1 == 5)
+			abox_cpu_enable(false);
 		break;
 	}
 	default:
