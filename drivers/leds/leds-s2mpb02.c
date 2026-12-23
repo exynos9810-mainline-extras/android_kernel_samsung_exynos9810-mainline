@@ -168,6 +168,21 @@ int s2mpb02_set_torch_current(bool torch_mode)
 }
 EXPORT_SYMBOL_GPL(s2mpb02_set_torch_current);
 
+/* torch current in the PMIC's 20 mA steps, for the camera driver's torch file */
+int s2mpb02_set_torch_step(u32 step)
+{
+	struct s2mpb02_led *led = s2mpb02_leds;
+
+	if (!led)
+		return -ENODEV;
+	if (step > FIELD_MAX(FLED_CUR1_TORCH))
+		return -EINVAL;
+
+	return regmap_update_bits(led->regmap, S2MPB02_REG_FLED_CUR1, FLED_CUR1_TORCH,
+				  FIELD_PREP(FLED_CUR1_TORCH, step));
+}
+EXPORT_SYMBOL_GPL(s2mpb02_set_torch_step);
+
 static int s2mpb02_led_hw_init(struct s2mpb02_led *led, u32 flash_cur, u32 flash_time,
 			       u32 torch_cur, u32 torch_time)
 {
