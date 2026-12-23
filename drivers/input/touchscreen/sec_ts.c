@@ -24,6 +24,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/regulator/consumer.h>
+#include <drm/drm_panel.h>
 
 #define SEC_TS_CMD_SENSE_ON		0x10
 #define SEC_TS_CMD_SENSE_OFF		0x11
@@ -45,15 +46,16 @@
 #define SEC_TS_READ_TS_STATUS		0xaf
 #define SEC_TS_CMD_SET_POWER_MODE	0xe4
 
+#define SEC_TS_SPONGE_MODE_DOUBLE_TAP	BIT(2)
 #define SEC_TS_SPONGE_MODE_FORCE_KEY	BIT(6)
+/* the area in which a double tap counts: width, height, x, y */
+#define SEC_TS_SPONGE_TAP_AREA		0x02
 /* offsets of the gesture firmware's parameters */
 #define SEC_TS_SPONGE_PRESSURE_LEVEL	0x5e
 #define SEC_TS_SPONGE_PRESSURE_THD_HIGH	0x84
 #define SEC_TS_SPONGE_PRESSURE_THD_LOW	0x86
 
 #define SEC_TS_PRESSURE_LEVELS		5
-/* the wakeup gesture mode register takes the sponge mode bits shifted down */
-#define SEC_TS_WAKEUP_FORCE_KEY		(SEC_TS_SPONGE_MODE_FORCE_KEY >> 1)
 
 #define SEC_TS_POWER_TOUCH		0
 #define SEC_TS_POWER_LOW		1
@@ -65,6 +67,7 @@
 #define SEC_TS_STATUS_EVENT		1
 #define SEC_TS_GESTURE_EVENT		2
 
+#define SEC_TS_GESTURE_CODE_DOUBLE_TAP	1
 #define SEC_TS_GESTURE_CODE_FORCE	2
 #define SEC_TS_GESTURE_FORCE_RELEASED	1
 
@@ -153,7 +156,12 @@ struct sec_ts {
 	u16 touch_functions;
 	unsigned long active;		/* bitmap of touches that are down */
 	bool home_key;			/* pressure sensing home button */
-	bool low_power;			/* suspended as a wakeup source */
+	bool low_power;			/* only watching for the wake gestures */
+	bool suspended;
+	bool sense_off;			/* suspended without a way to wake */
+	bool screen_off;
+	bool double_tap;		/* wake on a double tap */
+	struct drm_panel_follower follower;
 	u8 pressure_level;		/* 1..5, 0 leaves the firmware's own */
 };
 
@@ -177,11 +185,11 @@ static int sec_ts_read(struct sec_ts *ts, u8 reg, void *data, int len)
 
 static int sec_ts_write(struct sec_ts *ts, u8 reg, const void *data, int len)
 {
-	u8 buf[4];
+	u8 buf[16];
 	struct i2c_msg msg = { .addr = ts->client->addr, .len = len + 1, .buf = buf };
 	int ret = -EIO, i;
 
-	if (len > 3)
+	if (len >= sizeof(buf))
 		return -EINVAL;
 	buf[0] = reg;
 	if (len)
@@ -232,16 +240,33 @@ static int sec_ts_wait_for_ready(struct sec_ts *ts)
 	return -ETIMEDOUT;
 }
 
-/* Have the gesture firmware watch for a hard press on the home button */
-static int sec_ts_enable_home_key(struct sec_ts *ts)
+static u8 sec_ts_gestures(struct sec_ts *ts)
+{
+	return (ts->home_key ? SEC_TS_SPONGE_MODE_FORCE_KEY : 0) |
+	       (ts->double_tap ? SEC_TS_SPONGE_MODE_DOUBLE_TAP : 0);
+}
+
+/* Tell the gesture firmware what to watch for */
+static int sec_ts_set_gestures(struct sec_ts *ts)
 {
 	/* 16 bit parameter offset, then the value */
-	static const u8 mode[] = { 0x00, 0x00, SEC_TS_SPONGE_MODE_FORCE_KEY };
+	const u8 mode[] = { 0x00, 0x00, sec_ts_gestures(ts) };
 	int ret;
 
 	ret = sec_ts_write(ts, SEC_TS_CMD_SPONGE_WRITE_PARAM, mode, sizeof(mode));
 	if (ret)
 		return ret;
+	if (ts->double_tap) {
+		/* anywhere on the screen */
+		const u16 w = ts->max_x + 1, h = ts->max_y + 1;
+		const u8 area[] = { SEC_TS_SPONGE_TAP_AREA, 0x00, w & 0xff, w >> 8,
+				    h & 0xff, h >> 8, 0, 0, 0, 0 };
+
+		ret = sec_ts_write(ts, SEC_TS_CMD_SPONGE_WRITE_PARAM, area,
+				   sizeof(area));
+		if (ret)
+			return ret;
+	}
 	return sec_ts_write(ts, SEC_TS_CMD_SPONGE_NOTIFY, NULL, 0);
 }
 
@@ -260,13 +285,14 @@ static int sec_ts_set_power_mode(struct sec_ts *ts, u8 mode)
 	return current_mode == mode ? 0 : -EIO;
 }
 
-/* Only watch for a hard press on the home button */
+/* Only watch for the wake gestures */
 static int sec_ts_enter_low_power(struct sec_ts *ts)
 {
-	static const u8 gesture = SEC_TS_WAKEUP_FORCE_KEY;
+	/* this register takes the sponge mode bits shifted down */
+	const u8 gesture = sec_ts_gestures(ts) >> 1;
 	int ret;
 
-	ret = sec_ts_enable_home_key(ts);
+	ret = sec_ts_set_gestures(ts);
 	if (ret)
 		return ret;
 	ret = sec_ts_write(ts, SEC_TS_CMD_WAKEUP_GESTURE_MODE, &gesture, 1);
@@ -298,7 +324,7 @@ static int sec_ts_configure(struct sec_ts *ts)
 	if (ret)
 		return ret;
 	if (ts->home_key) {
-		ret = sec_ts_enable_home_key(ts);
+		ret = sec_ts_set_gestures(ts);
 		if (ret)
 			dev_warn(&ts->client->dev,
 				 "cannot enable the home button (%d)\n", ret);
@@ -359,6 +385,11 @@ static void sec_ts_handle_gesture(struct sec_ts *ts, const u8 *buf)
 	if (ts->home_key && g->stype == SEC_TS_GESTURE_CODE_FORCE)
 		input_report_key(ts->input, KEY_HOMEPAGE,
 				 g->gesture_id != SEC_TS_GESTURE_FORCE_RELEASED);
+	else if (ts->double_tap && g->stype == SEC_TS_GESTURE_CODE_DOUBLE_TAP) {
+		input_report_key(ts->input, KEY_WAKEUP, 1);
+		input_sync(ts->input);
+		input_report_key(ts->input, KEY_WAKEUP, 0);
+	}
 }
 
 static void sec_ts_handle_status(struct sec_ts *ts, const u8 *buf)
@@ -520,8 +551,37 @@ static ssize_t home_button_pressure_store(struct device *dev,
 }
 static DEVICE_ATTR_RW(home_button_pressure);
 
+static ssize_t double_tap_to_wake_show(struct device *dev,
+				       struct device_attribute *attr, char *buf)
+{
+	struct sec_ts *ts = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%d\n", ts->double_tap);
+}
+
+/* takes effect the next time the screen goes off */
+static ssize_t double_tap_to_wake_store(struct device *dev,
+					struct device_attribute *attr,
+					const char *buf, size_t count)
+{
+	struct sec_ts *ts = dev_get_drvdata(dev);
+	bool enable;
+	int ret;
+
+	ret = kstrtobool(buf, &enable);
+	if (ret)
+		return ret;
+
+	mutex_lock(&ts->lock);
+	ts->double_tap = enable;
+	mutex_unlock(&ts->lock);
+	return count;
+}
+static DEVICE_ATTR_RW(double_tap_to_wake);
+
 static struct attribute *sec_ts_attrs[] = {
 	&dev_attr_home_button_pressure.attr,
+	&dev_attr_double_tap_to_wake.attr,
 	NULL
 };
 
@@ -538,6 +598,60 @@ static const struct attribute_group sec_ts_group = {
 	.is_visible = sec_ts_attr_is_visible,
 };
 __ATTRIBUTE_GROUPS(sec_ts);
+
+/* With ts->lock held */
+static void sec_ts_low_power_on(struct sec_ts *ts)
+{
+	int ret;
+
+	sec_ts_release_all(ts);
+	ret = sec_ts_enter_low_power(ts);
+	ts->low_power = !ret;
+	if (ret)
+		dev_warn(&ts->client->dev, "cannot enter low power mode (%d)\n", ret);
+}
+
+/* With ts->lock held */
+static void sec_ts_low_power_off(struct sec_ts *ts)
+{
+	int ret;
+
+	ts->low_power = false;
+	ret = sec_ts_set_power_mode(ts, SEC_TS_POWER_TOUCH);
+	if (ret)
+		dev_err(&ts->client->dev, "cannot leave low power mode (%d)\n", ret);
+}
+
+static int sec_ts_panel_prepared(struct drm_panel_follower *follower)
+{
+	struct sec_ts *ts = container_of(follower, struct sec_ts, follower);
+
+	mutex_lock(&ts->lock);
+	ts->screen_off = false;
+	if (!ts->suspended && ts->low_power) {
+		sec_ts_low_power_off(ts);
+		sec_ts_configure(ts);
+	}
+	mutex_unlock(&ts->lock);
+	return 0;
+}
+
+static int sec_ts_panel_unpreparing(struct drm_panel_follower *follower)
+{
+	struct sec_ts *ts = container_of(follower, struct sec_ts, follower);
+
+	mutex_lock(&ts->lock);
+	ts->screen_off = true;
+	if (ts->double_tap && !ts->suspended && !ts->low_power)
+		sec_ts_low_power_on(ts);
+	mutex_unlock(&ts->lock);
+	return 0;
+}
+
+static const struct drm_panel_follower_funcs sec_ts_follower_funcs = {
+	.panel_prepared = sec_ts_panel_prepared,
+	.panel_unpreparing = sec_ts_panel_unpreparing,
+};
 
 static int sec_ts_probe(struct i2c_client *client)
 {
@@ -603,8 +717,10 @@ static int sec_ts_probe(struct i2c_client *client)
 	__set_bit(INPUT_PROP_DIRECT, ts->input->propbit);
 	input_set_capability(ts->input, EV_KEY, BTN_TOUCH);
 	input_set_capability(ts->input, EV_KEY, BTN_TOOL_FINGER);
-	if (ts->home_key)
+	if (ts->home_key) {
 		input_set_capability(ts->input, EV_KEY, KEY_HOMEPAGE);
+		input_set_capability(ts->input, EV_KEY, KEY_WAKEUP);
+	}
 	input_set_abs_params(ts->input, ABS_MT_POSITION_X, 0, ts->max_x, 0, 0);
 	input_set_abs_params(ts->input, ABS_MT_POSITION_Y, 0, ts->max_y, 0, 0);
 	input_set_abs_params(ts->input, ABS_MT_TOUCH_MAJOR, 0, 255, 0, 0);
@@ -629,6 +745,15 @@ static int sec_ts_probe(struct i2c_client *client)
 	sec_ts_write(ts, SEC_TS_CMD_CLEAR_EVENT_STACK, NULL, 0);
 	enable_irq(client->irq);
 
+	if (drm_is_panel_follower(dev)) {
+		ts->follower.funcs = &sec_ts_follower_funcs;
+		ret = devm_drm_panel_add_follower(dev, &ts->follower);
+		if (ret == -EPROBE_DEFER)
+			goto err_power;
+		if (ret)
+			dev_warn(dev, "cannot follow the display (%d)\n", ret);
+	}
+
 	dev_info(dev, "touchscreen ready (%ux%u)\n", ts->max_x + 1, ts->max_y + 1);
 	return 0;
 
@@ -649,24 +774,25 @@ static void sec_ts_remove(struct i2c_client *client)
 static int sec_ts_suspend(struct device *dev)
 {
 	struct sec_ts *ts = dev_get_drvdata(dev);
-	int ret;
 
-	if (ts->home_key && device_may_wakeup(dev)) {
+	mutex_lock(&ts->lock);
+	ts->suspended = true;
+	if ((ts->home_key || ts->double_tap) && device_may_wakeup(dev)) {
 		/* the interrupt stays enabled, it is what wakes the system */
-		mutex_lock(&ts->lock);
-		sec_ts_release_all(ts);
-		ret = sec_ts_enter_low_power(ts);
-		ts->low_power = !ret;
-		mutex_unlock(&ts->lock);
-		if (!ret)
+		if (!ts->low_power)
+			sec_ts_low_power_on(ts);
+		if (ts->low_power) {
+			mutex_unlock(&ts->lock);
 			return 0;
-		dev_warn(dev, "cannot enter low power mode (%d)\n", ret);
+		}
 	}
+	mutex_unlock(&ts->lock);
 
 	disable_irq(ts->client->irq);
 	mutex_lock(&ts->lock);
 	sec_ts_release_all(ts);
 	sec_ts_write(ts, SEC_TS_CMD_SENSE_OFF, NULL, 0);
+	ts->sense_off = true;
 	mutex_unlock(&ts->lock);
 	return 0;
 }
@@ -674,19 +800,20 @@ static int sec_ts_suspend(struct device *dev)
 static int sec_ts_resume(struct device *dev)
 {
 	struct sec_ts *ts = dev_get_drvdata(dev);
-	bool low_power = ts->low_power;
-	int ret;
+	bool sense_off;
 
 	mutex_lock(&ts->lock);
-	if (low_power) {
-		ts->low_power = false;
-		ret = sec_ts_set_power_mode(ts, SEC_TS_POWER_TOUCH);
-		if (ret)
-			dev_err(dev, "cannot leave low power mode (%d)\n", ret);
+	ts->suspended = false;
+	sense_off = ts->sense_off;
+	ts->sense_off = false;
+	/* with the screen still off, a double tap has to stay armed */
+	if (!(ts->screen_off && ts->double_tap && ts->low_power)) {
+		if (ts->low_power)
+			sec_ts_low_power_off(ts);
+		sec_ts_configure(ts);
 	}
-	sec_ts_configure(ts);
 	mutex_unlock(&ts->lock);
-	if (!low_power)
+	if (sense_off)
 		enable_irq(ts->client->irq);
 	return 0;
 }
