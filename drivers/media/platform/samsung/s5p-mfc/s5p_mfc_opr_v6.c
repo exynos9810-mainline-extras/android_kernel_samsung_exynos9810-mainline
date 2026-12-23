@@ -2129,12 +2129,14 @@ static inline int s5p_mfc_run_init_enc_buffers(struct s5p_mfc_ctx *ctx)
 	struct s5p_mfc_dev *dev = ctx->dev;
 	int ret;
 
-	ret = s5p_mfc_hw_call(ctx->dev->mfc_ops, alloc_codec_buffers, ctx);
-	if (ret) {
-		mfc_err("Failed to allocate encoding buffers\n");
-		return -ENOMEM;
+	/*
+	 * The buffers take a sleeping allocation and this can run from the
+	 * interrupt handler. The work comes back here once they exist.
+	 */
+	if (!ctx->bank1.virt) {
+		schedule_work(&ctx->enc_alloc_work);
+		return -EAGAIN;
 	}
-	mfc_debug(2, "Allocated Internal Encoding Buffers\n");
 
 	dev->curr_ctx = ctx->num;
 	ret = s5p_mfc_set_enc_ref_buffer_v6(ctx);
@@ -2143,6 +2145,28 @@ static inline int s5p_mfc_run_init_enc_buffers(struct s5p_mfc_ctx *ctx)
 		ctx->state = MFCINST_ERROR;
 	}
 	return ret;
+}
+
+void s5p_mfc_enc_alloc_work(struct work_struct *work)
+{
+	struct s5p_mfc_ctx *ctx = container_of(work, struct s5p_mfc_ctx,
+					       enc_alloc_work);
+	struct s5p_mfc_dev *dev = ctx->dev;
+
+	mutex_lock(&dev->mfc_mutex);
+	if (ctx->state == MFCINST_HEAD_PRODUCED && !ctx->bank1.virt) {
+		if (s5p_mfc_hw_call(dev->mfc_ops, alloc_codec_buffers, ctx)) {
+			mfc_err("Failed to allocate encoding buffers\n");
+			ctx->state = MFCINST_ERROR;
+			vb2_queue_error(&ctx->vq_src);
+			vb2_queue_error(&ctx->vq_dst);
+		} else {
+			if (ctx->src_queue_cnt >= 1 && ctx->dst_queue_cnt >= 1)
+				set_work_bit_irqsave(ctx);
+			s5p_mfc_hw_call(dev->mfc_ops, try_run, dev);
+		}
+	}
+	mutex_unlock(&dev->mfc_mutex);
 }
 
 /* Try running an operation on hardware */
