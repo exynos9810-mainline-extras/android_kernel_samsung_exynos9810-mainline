@@ -156,6 +156,13 @@ config EXYNOS9810_EL3_MON
 	  before the last reset. Without it, a fault inside a firmware
 	  service such as the secure camera hangs the whole SoC silently.
 
+config EXYNOS9810_CP
+	bool "Exynos 9810 modem (CP) power and reset control"
+	depends on ARM64 && ARCH_EXYNOS
+	help
+	  Powers the modem on, holds it in reset and releases it through the
+	  PMU and the secure monitor. Used by the modem interface driver.
+
 config EXYNOS9810_SECLOG
 	bool "Mirror printk into Samsung's log ring (Galaxy S9 bring-up)"
 	depends on ARM64 && ARCH_EXYNOS

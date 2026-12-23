@@ -16,6 +16,7 @@ obj-$(CONFIG_EXYNOS_REGULATOR_COUPLER) += exynos-regulator-coupler.o
 obj-$(CONFIG_SAMSUNG_PM_CHECK)	+= s3c-pm-check.o
 obj-$(CONFIG_EXYNOS9810_ACPM)	+= exynos9810-acpm.o
 obj-$(CONFIG_EXYNOS9810_BTS)	+= exynos9810-bts.o
+obj-$(CONFIG_EXYNOS9810_CP)	+= exynos9810-cp.o
 obj-$(CONFIG_EXYNOS9810_SECLOG)	+= exynos9810-seclog.o
 obj-$(CONFIG_EXYNOS9810_FLAT_SOC)	+= exynos9810-flat-soc.o
 obj-$(CONFIG_EXYNOS9810_SECURE_CAMERA_HEAP)	+= exynos9810-secure-camera-heap.o
