@@ -16,6 +16,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/reboot.h>
 #include <linux/soc/samsung/exynos9810-acpm.h>
 
 #include <dt-bindings/clock/samsung,exynos9810-acpm.h>
@@ -212,6 +213,21 @@ static int acpm_mif_send_table(struct exynos9810_acpm *acpm)
 	return 0;
 }
 
+/*
+ * A reset leaves the memory as it was, and the boot loader expects the level
+ * it left behind. The vendor MIF driver raises the clock before restarting.
+ */
+static int acpm_mif_restart(struct sys_off_data *data)
+{
+	struct acpm_dvfs_clk *mif = data->cb_data;
+
+	if (exynos9810_acpm_dvfs_set_atomic(mif->acpm, mif->channel, ACPM_DVFS_MIF,
+					    ACPM_MIF_BOOT_KHZ))
+		pr_emerg("exynos9810-acpm-dvfs: cannot raise MIF for the restart\n");
+
+	return NOTIFY_DONE;
+}
+
 static int acpm_dvfs_clk_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -251,6 +267,11 @@ static int acpm_dvfs_clk_probe(struct platform_device *pdev)
 			return dev_err_probe(dev, ret, "cannot register %s\n", init.name);
 		data->hws[i] = &clks[i].hw;
 	}
+
+	ret = devm_register_sys_off_handler(dev, SYS_OFF_MODE_RESTART, SYS_OFF_PRIO_FIRMWARE + 1,
+					    acpm_mif_restart, &clks[CLK_ACPM_DVFS_MIF]);
+	if (ret)
+		return dev_err_probe(dev, ret, "cannot register the restart handler\n");
 
 	return devm_of_clk_add_hw_provider(dev, of_clk_hw_onecell_get, data);
 }

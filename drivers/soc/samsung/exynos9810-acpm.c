@@ -266,7 +266,11 @@ void exynos9810_acpm_dump_log(struct exynos9810_acpm *a)
 }
 EXPORT_SYMBOL_GPL(exynos9810_acpm_dump_log);
 
-int exynos9810_acpm_xfer(struct exynos9810_acpm *a, unsigned int id, u32 cmd[4])
+/*
+ * @atomic is for the restart path only, where this is the one CPU left running:
+ * no locks, which a stopped CPU may hold, and no sleeping.
+ */
+static int acpm_xfer(struct exynos9810_acpm *a, unsigned int id, u32 cmd[4], bool atomic)
 {
 	struct acpm_chan *c = acpm_find_chan(a, id);
 	u32 front, rear, next;
@@ -274,10 +278,11 @@ int exynos9810_acpm_xfer(struct exynos9810_acpm *a, unsigned int id, u32 cmd[4])
 	ktime_t end;
 	int ret = 0;
 
-	if (!c || c->type != ACPM_TYPE_QUEUE)
+	if (!c || c->type != ACPM_TYPE_QUEUE || (atomic && !c->polling))
 		return -ENODEV;
 
-	mutex_lock(&c->lock);
+	if (!atomic)
+		mutex_lock(&c->lock);
 
 	front = readl(c->tx.front);
 	rear = readl(c->tx.rear);
@@ -310,10 +315,12 @@ int exynos9810_acpm_xfer(struct exynos9810_acpm *a, unsigned int id, u32 cmd[4])
 			bool expired = ktime_after(ktime_get(), end);
 
 			if (expired || (readl(a->mbox + ACPM_INTSR1) & BIT(c->id))) {
-				spin_lock_irqsave(&c->rx_lock, flags);
+				if (!atomic)
+					spin_lock_irqsave(&c->rx_lock, flags);
 				if (acpm_take_response(a, c))
 					c->resp_valid = true;
-				spin_unlock_irqrestore(&c->rx_lock, flags);
+				if (!atomic)
+					spin_unlock_irqrestore(&c->rx_lock, flags);
 				if (c->resp_valid) {
 					ret = 0;
 					break;
@@ -321,7 +328,10 @@ int exynos9810_acpm_xfer(struct exynos9810_acpm *a, unsigned int id, u32 cmd[4])
 			}
 			if (expired)
 				break;
-			usleep_range(20, 50);
+			if (atomic)
+				udelay(20);
+			else
+				usleep_range(20, 50);
 		}
 	} else if (!wait_for_completion_timeout(&c->done, msecs_to_jiffies(ACPM_TIMEOUT_MS))) {
 		ret = -ETIMEDOUT;
@@ -335,8 +345,14 @@ int exynos9810_acpm_xfer(struct exynos9810_acpm *a, unsigned int id, u32 cmd[4])
 	}
 	memcpy(cmd, c->resp, sizeof(c->resp));
 out:
-	mutex_unlock(&c->lock);
+	if (!atomic)
+		mutex_unlock(&c->lock);
 	return ret;
+}
+
+int exynos9810_acpm_xfer(struct exynos9810_acpm *a, unsigned int id, u32 cmd[4])
+{
+	return acpm_xfer(a, id, cmd, false);
 }
 EXPORT_SYMBOL_GPL(exynos9810_acpm_xfer);
 
@@ -353,6 +369,15 @@ int exynos9810_acpm_dvfs_set(struct exynos9810_acpm *a, unsigned int ch,
 	return ret;
 }
 EXPORT_SYMBOL_GPL(exynos9810_acpm_dvfs_set);
+
+int exynos9810_acpm_dvfs_set_atomic(struct exynos9810_acpm *a, unsigned int ch,
+				    unsigned int domain, unsigned long khz)
+{
+	u32 cmd[4] = { domain, khz, ACPM_DVFS_FREQ_REQ, 0 };
+
+	return acpm_xfer(a, ch, cmd, true);
+}
+EXPORT_SYMBOL_GPL(exynos9810_acpm_dvfs_set_atomic);
 
 int exynos9810_acpm_dvfs_get(struct exynos9810_acpm *a, unsigned int ch,
 			     unsigned int domain, unsigned long *khz)
