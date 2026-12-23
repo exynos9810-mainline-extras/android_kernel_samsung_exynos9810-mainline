@@ -12,6 +12,7 @@
 
 #include <linux/clk-provider.h>
 #include <linux/device.h>
+#include <linux/minmax.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
@@ -34,10 +35,35 @@ static unsigned long acpm_dvfs_recalc_rate(struct clk_hw *hw, unsigned long pare
 	return to_acpm_dvfs_clk(hw)->rate;
 }
 
+/*
+ * Limits for the domains that several drivers share, or that the boot chain
+ * expects to stay up. Each driver sets these clocks directly, so without a
+ * floor the last one to drop its request would starve all the others. The
+ * floors are the levels S-Boot leaves.
+ *
+ * MIF also has a ceiling: a switch to its top level, 2093 MHz, freezes the
+ * whole SoC.
+ */
+static const struct {
+	unsigned long min, max;
+} acpm_dvfs_limits[CLK_ACPM_DVFS_NR] = {
+	[CLK_ACPM_DVFS_MIF] = { 1794000000, 1794000000 },
+	[CLK_ACPM_DVFS_INT] = { 534000000 },
+	[CLK_ACPM_DVFS_INTCAM] = { 630000000 },
+	[CLK_ACPM_DVFS_CAM] = { 590000000 },
+};
+
 static int acpm_dvfs_determine_rate(struct clk_hw *hw, struct clk_rate_request *req)
 {
+	struct acpm_dvfs_clk *c = to_acpm_dvfs_clk(hw);
+	unsigned long min = acpm_dvfs_limits[c->domain].min;
+	unsigned long max = acpm_dvfs_limits[c->domain].max;
+
 	/* The firmware snaps to its own table; do not round here. */
 	req->rate = DIV_ROUND_CLOSEST(req->rate, 1000) * 1000;
+	req->rate = max(req->rate, min);
+	if (max)
+		req->rate = min(req->rate, max);
 	return 0;
 }
 
