@@ -38,6 +38,7 @@
 #define S3C64XX_SPI_PENDING_CLR		0x24
 #define S3C64XX_SPI_SWAP_CFG		0x28
 #define S3C64XX_SPI_FB_CLK		0x2C
+#define S3C64XX_SPI_USI_CON		0xC4
 
 #define S3C64XX_SPI_CH_HS_EN		(1<<6)	/* High Speed Enable */
 #define S3C64XX_SPI_CH_SW_RST		(1<<5)
@@ -154,6 +155,7 @@ struct s3c64xx_spi_dma_data {
  *	prescaler unit.
  * @clk_ioclk: True if clock is present on this device
  * @has_loopback: True if loopback mode can be supported
+ * @usi_reset: True if the reset of the enclosing USI block has to be released.
  * @use_32bit_io: True if the SoC allows only 32-bit register accesses.
  *
  * The Samsung s3c64xx SPI controller are used on various Samsung SoC's but
@@ -174,6 +176,7 @@ struct s3c64xx_spi_port_config {
 	bool	clk_from_cmu;
 	bool	clk_ioclk;
 	bool	has_loopback;
+	bool	usi_reset;
 	bool	use_32bit_io;
 };
 
@@ -1123,6 +1126,10 @@ static void s3c64xx_spi_hwinit(struct s3c64xx_spi_driver_data *sdd)
 
 	sdd->cur_speed = 0;
 
+	/* The USI block the controller is part of comes up held in reset */
+	if (sdd->port_conf->usi_reset)
+		writel(0, regs + S3C64XX_SPI_USI_CON);
+
 	if (sci->no_cs)
 		writel(0, sdd->regs + S3C64XX_SPI_CS_REG);
 	else if (!(sdd->port_conf->quirks & S3C64XX_SPI_QUIRK_CS_AUTO))
@@ -1305,6 +1312,12 @@ static int s3c64xx_spi_probe(struct platform_device *pdev)
 	host->max_transfer_size = s3c64xx_spi_max_transfer_size;
 	host->num_chipselect = sci->num_cs;
 	host->use_gpio_descriptors = true;
+	/*
+	 * With a manual chip select the controller only drives the clock while
+	 * its own register is set, also when a GPIO selects the device.
+	 */
+	if (!(sdd->port_conf->quirks & S3C64XX_SPI_QUIRK_CS_AUTO))
+		host->flags |= SPI_CONTROLLER_GPIO_SS;
 	host->dma_alignment = 8;
 	host->bits_per_word_mask = SPI_BPW_MASK(32) | SPI_BPW_MASK(16) |
 				   SPI_BPW_MASK(8);
@@ -1554,6 +1567,36 @@ static const struct s3c64xx_spi_port_config exynos5433_spi_port_config = {
 	.quirks		= S3C64XX_SPI_QUIRK_CS_AUTO,
 };
 
+static const struct s3c64xx_spi_port_config exynos9810_spi_port_config = {
+	.fifo_depth	= 64,
+	.rx_fifomask	= S3C64XX_SPI_ST_RX_FIFO_RDY_V2,
+	.tx_fifomask	= S3C64XX_SPI_ST_TX_FIFO_RDY_V2,
+	.tx_st_done	= 25,
+	.clk_div	= 4,
+	.high_speed	= true,
+	.clk_from_cmu	= true,
+	.has_loopback	= true,
+	.usi_reset	= true,
+	.quirks		= S3C64XX_SPI_QUIRK_CS_AUTO,
+};
+
+/*
+ * The camera SPI blocks have no USI wrapper node, but like the USI instances
+ * they come up held in reset. They have deeper FIFOs and only drive the clock
+ * while the chip select register is set by hand.
+ */
+static const struct s3c64xx_spi_port_config exynos9810_cam_spi_port_config = {
+	.fifo_depth	= 256,
+	.rx_fifomask	= S3C64XX_SPI_ST_RX_FIFO_RDY_V2,
+	.tx_fifomask	= S3C64XX_SPI_ST_TX_FIFO_RDY_V2,
+	.tx_st_done	= 25,
+	.clk_div	= 4,
+	.high_speed	= true,
+	.clk_from_cmu	= true,
+	.has_loopback	= true,
+	.usi_reset	= true,
+};
+
 static const struct s3c64xx_spi_port_config exynos850_spi_port_config = {
 	.fifo_depth	= 64,
 	.rx_fifomask	= S3C64XX_SPI_ST_RX_FIFO_RDY_V2,
@@ -1634,6 +1677,12 @@ static const struct of_device_id s3c64xx_spi_dt_match[] = {
 	},
 	{ .compatible = "samsung,exynos5433-spi",
 			.data = &exynos5433_spi_port_config,
+	},
+	{ .compatible = "samsung,exynos9810-cam-spi",
+			.data = &exynos9810_cam_spi_port_config,
+	},
+	{ .compatible = "samsung,exynos9810-spi",
+			.data = &exynos9810_spi_port_config,
 	},
 	{ .compatible = "samsung,exynos850-spi",
 			.data = &exynos850_spi_port_config,

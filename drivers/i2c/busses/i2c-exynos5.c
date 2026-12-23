@@ -202,6 +202,7 @@ struct exynos5_i2c {
 
 	/* Controller operating frequency */
 	unsigned int		op_clock;
+	bool			usi_v2;	/* Exynos9810 USI v2 wrapper: thermometer coded timings */
 
 	/* Version of HS-I2C Hardware */
 	const struct exynos_hsi2c_variant *variant;
@@ -435,8 +436,54 @@ static int exynos5_i2c_set_timing(struct exynos5_i2c *i2c, bool hs_timings)
 	return 0;
 }
 
+/*
+ * Timings of the USI v2 I2C blocks (Exynos9810): the SCL high / start hold
+ * counts are thermometer coded (n zero bits at the bottom) and the divider is
+ * IPCLK / (FSCL * 15 or 16). Ported from the Samsung 4.9 i2c-exynos5.c.
+ */
+static int exynos5_i2c_set_timing_usi_v2(struct exynos5_i2c *i2c)
+{
+	unsigned int ipclk = clk_get_rate(i2c->clk);
+	unsigned int op_clk = i2c->op_clock ? i2c->op_clock : 400000;
+	u32 div, th, hd, mhz = ipclk / 1000000, tmp;
+	unsigned int hi_ns10;	/* t_high_min in units of 100 ns (stand 40, fast 9, fast+ 4 / 10) */
+
+	if (op_clk <= I2C_MAX_STANDARD_MODE_FREQ) {
+		div = ipclk / (op_clk * 16);
+		hi_ns10 = 25;
+	} else if (op_clk <= I2C_MAX_FAST_MODE_FREQ) {
+		div = ipclk / (op_clk * 15);
+		hi_ns10 = 9;
+	} else {
+		div = ipclk / (op_clk * 15);
+		hi_ns10 = 4;
+	}
+	div &= 0xff;
+
+	tmp = readl(i2c->regs + HSI2C_TIMING_FS3) & ~0x00ff0000;
+	writel(tmp | (div << 16), i2c->regs + HSI2C_TIMING_FS3);
+
+	th = (hi_ns10 * mhz) / ((div + 1) * 10);
+	if (th > 7)
+		th = 7;
+	tmp = readl(i2c->regs + HSI2C_TIMING_FS2) & ~0xff;
+	writel(tmp | ((0xff << th) & 0xff), i2c->regs + HSI2C_TIMING_FS2);
+
+	hd = th ? th - 1 : 0;
+	tmp = readl(i2c->regs + HSI2C_TIMING_FS1) & ~0x00ff0000;
+	writel(tmp | (((0xff << hd) & 0xff) << 16), i2c->regs + HSI2C_TIMING_FS1);
+
+	dev_dbg(i2c->dev, "USI v2 timing: IPCLK %u OP_CLK %u DIV %u FS1 %08x FS2 %08x FS3 %08x\n",
+		 ipclk, op_clk, div, readl(i2c->regs + HSI2C_TIMING_FS1),
+		 readl(i2c->regs + HSI2C_TIMING_FS2), readl(i2c->regs + HSI2C_TIMING_FS3));
+	return 0;
+}
+
 static int exynos5_hsi2c_clock_setup(struct exynos5_i2c *i2c)
 {
+	if (i2c->usi_v2)
+		return exynos5_i2c_set_timing_usi_v2(i2c);
+
 	/* always set Fast Speed timings */
 	int ret = exynos5_i2c_set_timing(i2c, false);
 
@@ -472,9 +519,15 @@ static void exynos5_i2c_init(struct exynos5_i2c *i2c)
 	writel(i2c_conf | HSI2C_AUTO_MODE, i2c->regs + HSI2C_CONF);
 }
 
+/* USI v2 wrapper (Exynos9810 CMGP/PERIC I2C blocks): its reset is asserted out of reset */
+#define HSI2C_USI_CON		0xc4
+
 static void exynos5_i2c_reset(struct exynos5_i2c *i2c)
 {
 	u32 i2c_ctl;
+
+	if (i2c->usi_v2)
+		writel(0, i2c->regs + HSI2C_USI_CON);
 
 	/* Set and clear the bit for reset */
 	i2c_ctl = readl(i2c->regs + HSI2C_CTL);
@@ -790,8 +843,12 @@ static bool exynos5_i2c_poll_irqs_timeout(struct exynos5_i2c *i2c,
 static int exynos5_i2c_xfer_msg(struct exynos5_i2c *i2c,
 			      struct i2c_msg *msgs, int stop)
 {
-	unsigned long time_left;
+	unsigned long time_left, timeout;
 	int ret;
+
+	/* twice the time the bytes take on the wire, on top of the slack */
+	timeout = EXYNOS5_I2C_TIMEOUT +
+		  msecs_to_jiffies(msgs->len * 2 * 9 / (i2c->op_clock / 1000));
 
 	i2c->msg = msgs;
 	i2c->msg_ptr = 0;
@@ -803,15 +860,15 @@ static int exynos5_i2c_xfer_msg(struct exynos5_i2c *i2c,
 
 	if (!i2c->atomic)
 		time_left = wait_for_completion_timeout(&i2c->msg_complete,
-							EXYNOS5_I2C_TIMEOUT);
+							timeout);
 	else
-		time_left = exynos5_i2c_poll_irqs_timeout(i2c,
-							  EXYNOS5_I2C_TIMEOUT);
+		time_left = exynos5_i2c_poll_irqs_timeout(i2c, timeout);
 
-	if (time_left == 0)
+	if (time_left == 0) {
 		ret = -ETIMEDOUT;
-	else
+	} else {
 		ret = i2c->state;
+	}
 
 	/*
 	 * If this is the last message to be transferred (stop == 1)
@@ -951,6 +1008,7 @@ static int exynos5_i2c_probe(struct platform_device *pdev)
 	}
 
 	i2c->variant = of_device_get_match_data(&pdev->dev);
+	i2c->usi_v2 = of_property_read_bool(np, "samsung,usi-i2c-v2");
 
 	ret = exynos5_hsi2c_clock_setup(i2c);
 	if (ret)
