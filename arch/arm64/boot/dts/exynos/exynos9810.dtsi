@@ -166,7 +166,7 @@
 
 	cpufreq {
 		compatible = "samsung,exynos9810-cpufreq";
-		samsung,acpm = <&acpm 5>;
+		samsung,acpm = <&acpm 0>;
 		/* the firmware only takes requests: the cluster rate is read back from its PLL */
 		clocks = <&cmu_cpucl0 CLK_PLL_CPUCL0>, <&cmu_cpucl1 CLK_PLL_CPUCL1>;
 		clock-names = "cl0", "cl1";
@@ -175,7 +175,7 @@
 	/* DVFS domains of the APM firmware (MIF, INT, G3D, DISP, ...) as clocks */
 	acpm_dvfs: clock-controller {
 		compatible = "samsung,exynos9810-acpm-dvfs";
-		samsung,acpm = <&acpm 5>;
+		samsung,acpm = <&acpm 0>;
 		#clock-cells = <1>;
 	};
 

@@ -9,10 +9,10 @@
  * elements (four 32-bit words). The AP rings the firmware by writing the
  * channel bit to INTGR0 and is notified through INTSR1 / the mailbox IRQ.
  *
- * The TYPE_BUFFER handling of the DVFS channel (fire-and-forget requests that
- * only touch slot 0 of the TX queue) and the reconciliation of the clock state
- * the bootloader left behind follow the Exynos 9810 7.1 port by Mathias
- * Gluszczynski (kraZey) <admin@krazey.de>.
+ * DVFS requests go on channel 0, a polled queue, as the vendor kernel sends
+ * them: its CMU node has no "acpm-ipc-channel", so the channel number stays 0.
+ * The one-slot buffer channel named by the vendor "acpm_dvfs" node only carries
+ * the firmware's notifications; requests written to it are never read.
  *
  * Dynamic plugins (the TMU plugin) are loaded with request_firmware() and
  * attached over the plugin channel. Not ported: SRAM dump, indirection buffers,
@@ -95,7 +95,6 @@ struct acpm_framework {
 };
 
 #define ACPM_TYPE_QUEUE		1
-#define ACPM_TYPE_BUFFER	2	/* single-slot request/response buffers (DVFS) */
 
 struct acpm_queue {
 	void __iomem *rear;
@@ -126,8 +125,6 @@ struct exynos9810_acpm {
 	struct acpm_chan *chans;
 	unsigned int nchans;
 	u32 irq_status;
-	/* firmware descriptor tables (SRAM offsets) */
-	u32 plugins, num_plugins, ipc_channels, num_ipc_channels;
 	/* firmware log ring (SRAM offsets) */
 	u32 log_rear, log_front, log_data, log_size, log_len;
 };
@@ -169,13 +166,6 @@ static bool acpm_take_response(struct exynos9810_acpm *a, struct acpm_chan *c)
 	u32 rear = readl(c->rx.rear);
 	bool found = false;
 	u32 w[ACPM_ELEM_WORDS];
-
-	if (c->type == ACPM_TYPE_BUFFER) {
-		/* one shared slot, no queue pointers: the interrupt itself means "reply is there" */
-		acpm_copy_from(c->resp, c->rx.base, min_t(unsigned int, c->rx.size, sizeof(w)));
-		writel(BIT(c->id), a->mbox + ACPM_INTCR1);
-		return true;
-	}
 
 	while (rear != front) {
 		acpm_copy_from(w, c->rx.base + c->rx.size * rear,
@@ -226,7 +216,8 @@ static irqreturn_t acpm_irq_thread(int irq, void *data)
 		unsigned long flags;
 		bool found;
 
-		if (c->polling || !(a->irq_status & BIT(c->id)))
+		/* notification-only buffer channels have no queue to drain */
+		if (c->polling || c->type != ACPM_TYPE_QUEUE || !(a->irq_status & BIT(c->id)))
 			continue;
 
 		spin_lock_irqsave(&c->rx_lock, flags);
@@ -283,22 +274,17 @@ int exynos9810_acpm_xfer(struct exynos9810_acpm *a, unsigned int id, u32 cmd[4])
 	ktime_t end;
 	int ret = 0;
 
-	if (!c || (c->type != ACPM_TYPE_QUEUE && c->type != ACPM_TYPE_BUFFER))
+	if (!c || c->type != ACPM_TYPE_QUEUE)
 		return -ENODEV;
 
 	mutex_lock(&c->lock);
 
-	if (c->type == ACPM_TYPE_BUFFER) {
-		/* fixed single-slot buffer: always slot 0, no queue indices involved */
-		front = next = 0;
-	} else {
-		front = readl(c->tx.front);
-		rear = readl(c->tx.rear);
-		next = (front + 1) % c->tx.len;
-		if (next == rear) {
-			ret = -EBUSY;
-			goto out;
-		}
+	front = readl(c->tx.front);
+	rear = readl(c->tx.rear);
+	next = (front + 1) % c->tx.len;
+	if (next == rear) {
+		ret = -EBUSY;
+		goto out;
 	}
 
 	if (++c->seq == 64)
@@ -311,8 +297,7 @@ int exynos9810_acpm_xfer(struct exynos9810_acpm *a, unsigned int id, u32 cmd[4])
 
 	acpm_copy_to(c->tx.base + c->tx.size * front, cmd,
 		     min_t(unsigned int, c->tx.size, ACPM_ELEM_WORDS * 4));
-	if (c->type != ACPM_TYPE_BUFFER)
-		writel(next, c->tx.front);
+	writel(next, c->tx.front);
 	wmb();
 	/* APM NVIC interrupt generate */
 	writel(BIT(c->id) << 16, a->mbox + ACPM_INTGR0);
@@ -333,13 +318,6 @@ int exynos9810_acpm_xfer(struct exynos9810_acpm *a, unsigned int id, u32 cmd[4])
 			}
 			usleep_range(20, 50);
 		}
-	} else if (c->type == ACPM_TYPE_BUFFER) {
-		/*
-		 * Single-slot IRQ channels (DVFS) are fire-and-forget: the firmware applies the
-		 * request and only uses the channel to send notifications back (stock kernel
-		 * does not wait either).
-		 */
-		goto out;
 	} else if (!wait_for_completion_timeout(&c->done, msecs_to_jiffies(ACPM_TIMEOUT_MS))) {
 		ret = -ETIMEDOUT;
 	}
@@ -549,125 +527,6 @@ static void acpm_plugins_init(struct exynos9810_acpm *a, const struct acpm_frame
 	}
 }
 
-static void acpm_plugin_name(struct exynos9810_acpm *a, const struct acpm_plugin *p, char *name,
-			     size_t size)
-{
-	size_t n;
-
-	if (!p->fw_name) {
-		strscpy(name, "built-in", size);
-		return;
-	}
-	for (n = 0; n < size - 1; n++) {
-		name[n] = readb(a->sram + p->fw_name + n);
-		if (!name[n])
-			break;
-	}
-	name[n] = 0;
-}
-
-static int acpm_read_channel_desc(struct exynos9810_acpm *a, unsigned int id,
-				  struct acpm_ipc_channel *d)
-{
-	unsigned int i;
-
-	for (i = 0; i < a->num_ipc_channels; i++) {
-		acpm_copy_from((u32 *)d, a->sram + a->ipc_channels + i * sizeof(*d), sizeof(*d));
-		if (d->id == id)
-			return 0;
-	}
-	return -ENOENT;
-}
-
-/*
- * The firmware only publishes the real DVFS channel (type, queue geometry) once its dynamic
- * DVFS plugin has settled, which is after the early probe: the descriptor we cached then is
- * a one-entry placeholder and every request vanished. Like the vendor framework (and the
- * working ~/common port) reconcile the service later: find the plugin by name, attach its
- * resident image if the firmware asks for it, then re-read the channel descriptor.
- */
-static void acpm_dvfs_reconcile(struct exynos9810_acpm *a, struct device_node *np)
-{
-	struct device *dev = a->dev;
-	unsigned int dvfs_ch = 5, ctl_ch = 4, i;
-	struct acpm_ipc_channel d;
-	struct acpm_chan *c = NULL;
-	struct acpm_plugin p, dvfs;
-	char name[48];
-	bool found = false;
-	int ret;
-
-	of_property_read_u32(np, "samsung,dvfs-channel", &dvfs_ch);
-	of_property_read_u32(np, "samsung,plugin-channel", &ctl_ch);
-
-	if (acpm_read_channel_desc(a, dvfs_ch, &d)) {
-		dev_warn(dev, "DVFS channel %u is missing\n", dvfs_ch);
-		return;
-	}
-	dev_info(dev, "DVFS ch%u owner %d type %u poll %u len %u size %u\n", d.id, d.owner, d.type,
-		 d.ap_poll, d.ch.q_len, d.ch.q_elem_size);
-
-	for (i = 0; i < a->num_plugins; i++) {
-		acpm_copy_from((u32 *)&p, a->sram + a->plugins + i * sizeof(p), sizeof(p));
-		acpm_plugin_name(a, &p, name, sizeof(name));
-		dev_dbg(dev, "plugin[%u] id %u '%s' attached %u stay %u base %#x size %#x\n", i, p.id,
-			 name, p.is_attached, p.stay_attached, p.base_addr, p.size);
-		if (!found && (strnstr(name, "DVFS", sizeof(name)) || strnstr(name, "dvfs", sizeof(name)))) {
-			dvfs = p;
-			found = true;
-		}
-	}
-	if (!found) {
-		dev_warn(dev, "no DVFS plugin in the firmware table\n");
-		return;
-	}
-
-	if (dvfs.stay_attached && !dvfs.is_attached && dvfs.base_addr) {
-		u32 cmd[ACPM_ELEM_WORDS] = { BIT(ACPM_PROTO_DP_A) | (dvfs.id << ACPM_PROTO_ID_SHIFT) };
-
-		ret = exynos9810_acpm_xfer(a, ctl_ch, cmd);
-		if (ret)
-			dev_err(dev, "DVFS plugin %u attach failed: %d\n", dvfs.id, ret);
-		else
-			dev_info(dev, "DVFS plugin %u attached\n", dvfs.id);
-	}
-
-	if (acpm_read_channel_desc(a, dvfs_ch, &d))
-		return;
-	for (i = 0; i < a->nchans; i++)
-		if (a->chans[i].id == dvfs_ch)
-			c = &a->chans[i];
-	if (!c || c->tx.size != d.ch.q_elem_size) {
-		dev_warn(dev, "DVFS channel %u cannot be refreshed\n", dvfs_ch);
-		return;
-	}
-	mutex_lock(&c->lock);
-	c->type = d.type;
-	c->polling = d.ap_poll;
-	c->rx.len = c->tx.len = d.ch.q_len;
-	c->rx.rear = a->sram + d.ch.tx_rear;
-	c->rx.front = a->sram + d.ch.tx_front;
-	c->rx.base = a->sram + d.ch.tx_base;
-	c->tx.rear = a->sram + d.ch.rx_rear;
-	c->tx.front = a->sram + d.ch.rx_front;
-	c->tx.base = a->sram + d.ch.rx_base;
-	mutex_unlock(&c->lock);
-	dev_info(dev, "DVFS ch%u ready: type %u poll %u len %u size %u\n", d.id, d.type, d.ap_poll,
-		 d.ch.q_len, d.ch.q_elem_size);
-}
-
-static int __init acpm_dvfs_late(void)
-{
-	struct acpm_entry *e;
-
-	mutex_lock(&acpm_list_lock);
-	list_for_each_entry(e, &acpm_list, node)
-		acpm_dvfs_reconcile(e->acpm, e->np);
-	mutex_unlock(&acpm_list_lock);
-	return 0;
-}
-fs_initcall_sync(acpm_dvfs_late);
-
 static int acpm_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -705,10 +564,6 @@ static int acpm_probe(struct platform_device *pdev)
 	}
 
 	a->nchans = hdr.ipc_ap_max;
-	a->plugins = hdr.plugins;
-	a->num_plugins = hdr.num_plugins;
-	a->ipc_channels = hdr.ipc_channels;
-	a->num_ipc_channels = hdr.num_ipc_channels;
 	a->log_rear = hdr.log_buf_rear;
 	a->log_front = hdr.log_buf_front;
 	a->log_data = hdr.log_data;
