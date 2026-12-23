@@ -6069,6 +6069,13 @@ static int abox_pm_notifier(struct notifier_block *nb,
 			}
 			abox_cpu_gear_barrier(data);
 			flush_workqueue(data->ipc_workqueue);
+			/*
+			 * While Calliope is kept resident there is nothing to
+			 * power off, and asking would only veto the suspend.
+			 */
+			if (IS_ENABLED(CONFIG_SOC_EXYNOS9810) &&
+			    abox_pd_stays_on(dev))
+				break;
 			ret = pm_runtime_suspend(dev);
 			if (ret < 0) {
 				dev_info(dev, "runtime suspend: %d\n", ret);
