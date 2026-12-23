@@ -94,7 +94,9 @@
 #define SEC_TS_EVENT_SIZE		8
 #define SEC_TS_MAX_EVENTS		32
 #define SEC_TS_MAX_TOUCHES		10
-#define SEC_TS_I2C_RETRIES		3
+/* in low power mode the controller does not answer until it has woken up */
+#define SEC_TS_I2C_RETRIES		5
+#define SEC_TS_I2C_RETRY_MS		20
 #define SEC_TS_READY_RETRIES		100
 
 struct sec_ts_event_status {
@@ -168,7 +170,7 @@ static int sec_ts_read(struct sec_ts *ts, u8 reg, void *data, int len)
 		ret = i2c_transfer(ts->client->adapter, msg, 2);
 		if (ret == 2)
 			return 0;
-		usleep_range(1000, 2000);
+		msleep(SEC_TS_I2C_RETRY_MS);
 	}
 	return ret < 0 ? ret : -EIO;
 }
@@ -189,7 +191,7 @@ static int sec_ts_write(struct sec_ts *ts, u8 reg, const void *data, int len)
 		ret = i2c_transfer(ts->client->adapter, &msg, 1);
 		if (ret == 1)
 			return 0;
-		usleep_range(1000, 2000);
+		msleep(SEC_TS_I2C_RETRY_MS);
 	}
 	return ret < 0 ? ret : -EIO;
 }
