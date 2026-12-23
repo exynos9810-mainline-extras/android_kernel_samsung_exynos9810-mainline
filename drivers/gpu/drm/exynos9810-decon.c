@@ -513,6 +513,8 @@ static int decon_probe(struct platform_device *pdev)
 	dsim = devm_platform_ioremap_resource_byname(pdev, "dsim");
 	if (!IS_ERR(dsim))
 		ctx->panel = exynos9810_panel_create(dev, dsim);
+	if (IS_ERR(ctx->panel))
+		return PTR_ERR(ctx->panel);
 
 	ret = drmm_mode_config_init(drm);
 	if (ret)

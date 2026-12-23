@@ -16,6 +16,8 @@
 #include <linux/iopoll.h>
 #include <linux/mutex.h>
 #include <linux/slab.h>
+#include <drm/drm_connector.h>
+#include <drm/drm_panel.h>
 #include <video/mipi_display.h>
 
 #include "exynos9810-star-panel.h"
@@ -55,6 +57,8 @@ static const u8 exynos9810_panel_key3_enable[] = { 0xfc, 0x5a, 0x5a };
 static const u8 exynos9810_panel_key3_disable[] = { 0xfc, 0xa5, 0xa5 };
 
 struct exynos9810_panel {
+	/* lets the touchscreen follow the display */
+	struct drm_panel follow;
 	struct device *dev;
 	void __iomem *dsim;
 	struct backlight_device *backlight;
@@ -823,12 +827,25 @@ int exynos9810_panel_set_enabled(struct exynos9810_panel *pan, bool enabled)
 {
 	int ret;
 
+	if (!enabled && pan->follow.prepared)
+		drm_panel_unprepare(&pan->follow);
+
 	mutex_lock(&pan->lock);
 	ret = exynos9810_panel_set_panel_locked(pan, enabled);
 	mutex_unlock(&pan->lock);
 	if (ret)
 		dev_warn(pan->dev, "panel display %s failed: %d\n", enabled ? "on" : "off", ret);
+	else if (enabled && !pan->follow.prepared)
+		drm_panel_prepare(&pan->follow);
 	return ret;
+}
+
+static const struct drm_panel_funcs exynos9810_panel_follow_funcs = {
+};
+
+static void exynos9810_panel_remove_follow(void *data)
+{
+	drm_panel_remove(data);
 }
 
 struct exynos9810_panel *exynos9810_panel_create(struct device *dev, void __iomem *dsim)
@@ -836,15 +853,23 @@ struct exynos9810_panel *exynos9810_panel_create(struct device *dev, void __iome
 	struct exynos9810_panel *pan;
 	int ret;
 
-	pan = devm_kzalloc(dev, sizeof(*pan), GFP_KERNEL);
-	if (!pan)
-		return ERR_PTR(-ENOMEM);
+	pan = devm_drm_panel_alloc(dev, struct exynos9810_panel, follow,
+				   &exynos9810_panel_follow_funcs,
+				   DRM_MODE_CONNECTOR_DSI);
+	if (IS_ERR(pan))
+		return pan;
 	pan->dev = dev;
 	pan->dsim = dsim;
 	/* the bootloader leaves the panel showing its splash */
 	pan->panel_enabled = true;
 	pan->panel_brightness = EXYNOS9810_STAR_DEFAULT_BRIGHTNESS;
 	mutex_init(&pan->lock);
+
+	drm_panel_add(&pan->follow);
+	ret = devm_add_action_or_reset(dev, exynos9810_panel_remove_follow, &pan->follow);
+	if (ret)
+		return ERR_PTR(ret);
+	drm_panel_prepare(&pan->follow);
 
 	mutex_lock(&pan->lock);
 	ret = exynos9810_panel_calibrate_panel(pan);
