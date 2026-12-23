@@ -91,7 +91,11 @@ struct exynos9810_decon {
  * Rates are those S-Boot/the vendor kernel use for a 1440x2960 command-mode panel.
  */
 static const char * const fabric_names[3] = { "mif", "int", "disp" };
-static const unsigned long fabric_rates[3] = { 1794000000, 667000000, 640000000 };
+/*
+ * MIF is only a minimum, shared with others, and released while the display is
+ * off. Scanning out the panel takes about 1 GB/s, well within 676 MHz.
+ */
+static const unsigned long fabric_rates[3] = { 676000000, 667000000, 640000000 };
 
 static const struct drm_display_mode panel_mode = {
 	/* S6E3HA8 star2: HBP/HFP/HSA 2/2/2 and VBP/VFP/VSA 15/3/1. */
@@ -288,7 +292,10 @@ static void decon_vote_fabric(struct exynos9810_decon *ctx)
 	for (i = 0; i < ARRAY_SIZE(fabric_names); i++) {
 		if (!ctx->fabric_clk[i])
 			continue;
-		ret = clk_set_rate(ctx->fabric_clk[i], fabric_rates[i]);
+		if (!i)
+			ret = clk_set_min_rate(ctx->fabric_clk[i], fabric_rates[i]);
+		else
+			ret = clk_set_rate(ctx->fabric_clk[i], fabric_rates[i]);
 		if (ret)
 			drm_warn(ctx->crtc.dev, "%s clock vote of %lu Hz failed: %d\n",
 				 fabric_names[i], fabric_rates[i], ret);
@@ -343,6 +350,9 @@ static void decon_disable(struct drm_crtc *crtc, struct drm_atomic_commit *state
 	event = crtc->state->event;
 	crtc->state->event = NULL;
 	decon_send_event(crtc, event);
+
+	/* nothing is scanned out any more */
+	clk_set_min_rate(ctx->fabric_clk[0], 0);
 }
 
 static void decon_flush(struct drm_crtc *crtc, struct drm_atomic_commit *state)
@@ -555,6 +565,10 @@ static int decon_probe(struct platform_device *pdev)
 			return dev_err_probe(dev, PTR_ERR(ctx->fabric_clk[i]),
 					     "%s clock\n", fabric_names[i]);
 	}
+
+	ret = clk_set_min_rate(ctx->fabric_clk[0], fabric_rates[0]);
+	if (ret)
+		return dev_err_probe(dev, ret, "mif clock vote\n");
 
 	ret = drm_vblank_init(drm, 1);
 	if (ret)

@@ -51,6 +51,38 @@ struct exynos9810_cpufreq {
 	unsigned int big_limit;		/* for the cores on now */
 	unsigned int external_max;	/* what thermal and users allow */
 	bool hold;			/* suspending or rebooting */
+
+	struct clk *mif;
+	struct mutex mif_lock;
+	unsigned long mif_vote[2];	/* kHz, per DVFS domain 2 and 3 */
+};
+
+/*
+ * The lowest memory clock the vendor kernel allows at each CPU speed, highest
+ * first. The all-zero entry ends a table.
+ */
+struct exynos9810_mif_vote {
+	unsigned int cpu_khz;
+	unsigned int mif_khz;
+};
+
+static const struct exynos9810_mif_vote exynos9810_little_mif[] = {
+	{ 1690000,  845000 },
+	{  949000,  676000 },
+	{  715000,  546000 },
+	{  598000,  421000 },
+	{ }
+};
+
+static const struct exynos9810_mif_vote exynos9810_big_mif[] = {
+	{ 1794000, 1794000 },
+	{ 1690000, 1539000 },
+	{ 1586000, 1014000 },
+	{ 1469000,  845000 },
+	{ 1066000,  676000 },
+	{  858000,  546000 },
+	{  598000,  421000 },
+	{ }
 };
 
 static struct exynos9810_cpufreq *cf;
@@ -215,10 +247,28 @@ static unsigned int exynos9810_cpufreq_get(unsigned int cpu)
 	return clk ? clk_get_rate(clk) / 1000 : 0;
 }
 
+static void exynos9810_cpufreq_vote_mif(unsigned int domain, unsigned int khz)
+{
+	const struct exynos9810_mif_vote *v = domain == EXYNOS9810_BIG_DOMAIN ?
+		exynos9810_big_mif : exynos9810_little_mif;
+	int ret;
+
+	while (v->cpu_khz > khz)
+		v++;
+
+	guard(mutex)(&cf->mif_lock);
+
+	cf->mif_vote[domain - 2] = v->mif_khz;
+	ret = clk_set_min_rate(cf->mif, max(cf->mif_vote[0], cf->mif_vote[1]) * 1000);
+	if (ret)
+		pr_warn_ratelimited("exynos9810-cpufreq: MIF vote failed: %d\n", ret);
+}
+
 static int exynos9810_cpufreq_target(struct cpufreq_policy *policy, unsigned int index)
 {
 	struct policy_priv *p = policy->driver_data;
 	unsigned int freq = policy->freq_table[index].frequency;
+	int ret;
 
 	/*
 	 * Last line of defence: never ask for more than the cores running
@@ -231,7 +281,11 @@ static int exynos9810_cpufreq_target(struct cpufreq_policy *policy, unsigned int
 		      exynos9810_big_online()))
 		return -EINVAL;
 
-	return exynos9810_acpm_dvfs_set(cf->acpm, cf->channel, p->domain, freq);
+	ret = exynos9810_acpm_dvfs_set(cf->acpm, cf->channel, p->domain, freq);
+	if (!ret)
+		exynos9810_cpufreq_vote_mif(p->domain, freq);
+
+	return ret;
 }
 
 static int exynos9810_cpufreq_init(struct cpufreq_policy *policy)
@@ -324,6 +378,10 @@ static int exynos9810_cpufreq_probe(struct platform_device *pdev)
 	if (IS_ERR(cf->cluster_clk[0]) || IS_ERR(cf->cluster_clk[1]))
 		return dev_err_probe(&pdev->dev, -EPROBE_DEFER, "cluster clocks not ready\n");
 
+	cf->mif = devm_clk_get_optional(&pdev->dev, "mif");
+	if (IS_ERR(cf->mif))
+		return dev_err_probe(&pdev->dev, PTR_ERR(cf->mif), "MIF clock\n");
+	mutex_init(&cf->mif_lock);
 	mutex_init(&cf->limit_lock);
 	cf->single_max = exynos9810_read_single_max(&pdev->dev);
 	cf->big_limit = BIG_MAX_SHARED;
