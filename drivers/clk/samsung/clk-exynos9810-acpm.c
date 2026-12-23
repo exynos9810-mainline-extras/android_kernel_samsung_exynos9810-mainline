@@ -5,9 +5,9 @@
  * The APM firmware owns the PLLs, dividers and rail voltages of the DVFS
  * domains (MIF, INT, G3D, DISP, ...). The AP only sends it a target
  * frequency, so every domain is exposed as a clock with set_rate() and no
- * parent. The firmware has no readable state on the buffer channel, hence
- * the rate seen by the clock framework is the last one requested (0 until
- * the first request, so that the first vote always reaches the firmware).
+ * parent. The firmware answers a rate query with 0, hence the rate seen by
+ * the clock framework is the last one requested (0 until the first request,
+ * so that the first vote always reaches the firmware).
  */
 
 #include <linux/clk-provider.h>
