@@ -344,7 +344,6 @@ int sensor_ak7372_aperture_probe(struct i2c_client *client)
 	u32 sensor_id_len;
 	int i = 0;
 
-	WARN_ON(!fimc_is_dev);
 	WARN_ON(!client);
 
 	core = fimc_is_get_core();
