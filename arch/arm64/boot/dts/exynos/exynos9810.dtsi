@@ -293,9 +293,7 @@
 	};
 
 	/*
-	 * Temporary thermal cap: OPPs above 1456 MHz are disabled until the ACPM TMU
-	 * thermal path (tmu node, below) has been verified on hardware. Remove the
-	 * status lines to get the full range.
+	 * The LITTLE cluster stops at 1794 MHz, its rated clock.
 	 */
 	cl0_opp: opp-table-cl0 {
 		compatible = "operating-points-v2";
@@ -335,12 +333,10 @@
 
 		opp-1690000000 {
 			opp-hz = /bits/ 64 <1690000000>;
-			status = "disabled";
 		};
 
 		opp-1794000000 {
 			opp-hz = /bits/ 64 <1794000000>;
-			status = "disabled";
 		};
 
 		opp-1950000000 {
@@ -350,9 +346,8 @@
 	};
 
 	/*
-	 * Temporary thermal cap: OPPs above 1690 MHz are disabled until the ACPM TMU
-	 * thermal path (tmu node, below) has been verified on hardware. Remove the
-	 * status lines to get the full range.
+	 * Above 1794 MHz the big cores need the over-current protection block,
+	 * which has no driver yet, so those steps stay disabled.
 	 */
 	cl1_opp: opp-table-cl1 {
 		compatible = "operating-points-v2";
@@ -400,7 +395,6 @@
 
 		opp-1794000000 {
 			opp-hz = /bits/ 64 <1794000000>;
-			status = "disabled";
 		};
 
 		opp-1924000000 {
