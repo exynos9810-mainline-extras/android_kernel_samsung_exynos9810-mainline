@@ -8,9 +8,9 @@
  * relays the daemon's control messages (/dev/bbd_control) and lets it switch
  * the receiver's supply and power-enable line.
  *
- * The chip can also run as a sensor hub. That needs an in-kernel client of
- * the sensor packets, which does not exist yet; /dev/bbd_sensor is the
- * daemon's end of that channel and never has anything to report.
+ * The chip can also run as a sensor hub. Requests of the sensor driver reach
+ * the daemon through /dev/bbd_sensor, the replies are taken out of the byte
+ * stream on the way to the daemon (bcm477x-hub.c).
  *
  * Based on the Broadcom/Samsung "BBD" driver,
  * Copyright (C) 2015 Broadcom Corporation
@@ -45,6 +45,9 @@
 #include <linux/unaligned.h>
 #include <linux/wait.h>
 #include <linux/workqueue.h>
+#include <linux/bcm477x_bbd.h>
+
+#include "bcm477x-hub.h"
 
 #define BCM477X_FIRMWARE	"bcm47752.patch"
 
@@ -113,7 +116,9 @@ struct bcm477x {
 	struct mutex control_lock;	/* control_fifo */
 	DECLARE_KFIFO_PTR(control_fifo, u8);
 	wait_queue_head_t control_wait;
-	wait_queue_head_t sensor_wait;
+
+	/* takes the sensor data out of the chip's stream, used by the work */
+	struct bcm477x_deframer *deframer;
 
 	/* restarting a wedged daemon */
 	struct mutex lhd_lock;		/* lhd, lhd_resetting */
@@ -181,6 +186,18 @@ static void bcm477x_control_command(struct bcm477x *gps, const char *cmd)
 	} else if (strstr(cmd, "BBD:PassThru=0")) {
 		cancel_delayed_work_sync(&gps->killer_work);
 	}
+
+	bcm477x_hub_control(cmd);
+}
+
+static void bcm477x_hub_send_control(void *chip, const char *msg)
+{
+	bcm477x_control_send(chip, msg);
+}
+
+static void bcm477x_hub_reset(void *chip)
+{
+	bcm477x_reset_daemon(chip);
 }
 
 /* SSI transport */
@@ -201,15 +218,20 @@ static int bcm477x_xfer(struct bcm477x *gps, size_t len)
 	return ret;
 }
 
-static void bcm477x_push_rx(struct bcm477x *gps, const u8 *data, size_t len)
+static void bcm477x_queue_rx(void *ctx, const u8 *data, size_t len)
 {
-	if (!len)
-		return;
+	struct bcm477x *gps = ctx;
 
 	if (kfifo_in(&gps->rx_fifo, data, len) != len)
 		dev_err_ratelimited(&gps->spi->dev, "receive overrun\n");
 
 	wake_up_interruptible(&gps->tty_wait);
+}
+
+static void bcm477x_push_rx(struct bcm477x *gps, const u8 *data, size_t len)
+{
+	if (len)
+		bcm477x_hub_rx(gps->deframer, data, len, bcm477x_queue_rx, gps);
 }
 
 /* Returns -ENOSPC when the reader has to catch up first */
@@ -227,7 +249,9 @@ static int bcm477x_ssi_rx(struct bcm477x *gps)
 	if (ret)
 		return ret;
 
+	/* a frame being held back still has to fit */
 	room = kfifo_avail(&gps->rx_fifo);
+	room -= min(room, gps->deframer->raw_len);
 	if (!room)
 		return -ENOSPC;
 
@@ -417,6 +441,7 @@ static int bcm477x_tty_open(struct inode *inode, struct file *file)
 	cancel_work_sync(&gps->work);
 	kfifo_reset(&gps->rx_fifo);
 	kfifo_reset(&gps->tx_fifo);
+	memset(gps->deframer, 0, sizeof(*gps->deframer));
 	gps->chip_room = SZ_64K;
 	file->private_data = gps;
 
@@ -601,16 +626,12 @@ static int bcm477x_sensor_release(struct inode *inode, struct file *file)
 static ssize_t bcm477x_sensor_read(struct file *file, char __user *buf,
 				   size_t count, loff_t *ppos)
 {
-	return 0;
+	return bcm477x_hub_read(buf, count);
 }
 
 static __poll_t bcm477x_sensor_poll(struct file *file, poll_table *wait)
 {
-	struct bcm477x *gps = file->private_data;
-
-	poll_wait(file, &gps->sensor_wait, wait);
-
-	return 0;
+	return bcm477x_hub_poll(file, wait);
 }
 
 static const struct file_operations bcm477x_sensor_fops = {
@@ -909,6 +930,28 @@ static int bcm477x_add_sysfs(struct bcm477x *gps)
 	return 0;
 }
 
+/* whether the sensor side can create its devices and talk to the chip */
+bool bcm477x_ready(void)
+{
+	struct bcm477x *gps = READ_ONCE(bcm477x_instance);
+
+	return gps && gps->hub_dev;
+}
+EXPORT_SYMBOL_GPL(bcm477x_ready);
+
+/* further devices of the sensor side of the chip in the same class */
+struct device *bcm477x_sec_device_create(void *drvdata, const char *name)
+{
+	struct bcm477x *gps = READ_ONCE(bcm477x_instance);
+
+	if (!gps || !gps->hub_dev)
+		return ERR_PTR(-EPROBE_DEFER);
+
+	return device_create(gps->sec_class, NULL, MKDEV(0, 0), drvdata, "%s",
+			     name);
+}
+EXPORT_SYMBOL_GPL(bcm477x_sec_device_create);
+
 static int bcm477x_probe(struct spi_device *spi)
 {
 	struct device *dev = &spi->dev;
@@ -939,7 +982,8 @@ static int bcm477x_probe(struct spi_device *spi)
 
 	gps->tx_frame = devm_kzalloc(dev, SSI_FRAME_LEN, GFP_KERNEL);
 	gps->rx_frame = devm_kzalloc(dev, SSI_FRAME_LEN, GFP_KERNEL);
-	if (!gps->tx_frame || !gps->rx_frame)
+	gps->deframer = devm_kzalloc(dev, sizeof(*gps->deframer), GFP_KERNEL);
+	if (!gps->tx_frame || !gps->rx_frame || !gps->deframer)
 		return -ENOMEM;
 
 	spin_lock_init(&gps->irq_lock);
@@ -949,7 +993,6 @@ static int bcm477x_probe(struct spi_device *spi)
 	mutex_init(&gps->vdd_lock);
 	init_waitqueue_head(&gps->tty_wait);
 	init_waitqueue_head(&gps->control_wait);
-	init_waitqueue_head(&gps->sensor_wait);
 	INIT_WORK(&gps->work, bcm477x_work);
 	INIT_DELAYED_WORK(&gps->killer_work, bcm477x_killer_work);
 	gps->killer_enabled = true;
@@ -996,6 +1039,9 @@ static int bcm477x_probe(struct spi_device *spi)
 	if (!ret)
 		ret = bcm477x_add_misc(dev, &gps->patch, "bbd_patch",
 				       &bcm477x_patch_fops);
+	if (!ret)
+		bcm477x_hub_attach(gps, bcm477x_hub_send_control,
+				   bcm477x_hub_reset);
 
 	return ret;
 }

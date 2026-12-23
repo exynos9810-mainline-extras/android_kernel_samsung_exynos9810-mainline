@@ -609,11 +609,25 @@ config BCM477X_GNSS
 	tristate "Broadcom BCM477x GNSS receiver on SPI"
 	depends on SPI && GPIOLIB
 	depends on OF
+	select CRC8
 	select FW_LOADER
 	help
 	  Transport for the Broadcom BCM477x GNSS receiver found in Samsung
 	  phones, as used by its vendor daemon: the /dev/ttyBCM byte stream,
 	  the control and patch firmware nodes and the receiver's power switch.
+
+config SENSORS_SSP_BCM477X
+	bool "Sensors behind the BCM477x sensor hub (Galaxy S9)"
+	depends on BCM477X_GNSS=y && IIO
+	select IIO_BUFFER
+	select IIO_KFIFO_BUF
+	select IIO_TRIGGER
+	select IIO_TRIGGERED_BUFFER
+	help
+	  Accelerometer, gyroscope, magnetometer, barometer, light and
+	  proximity sensors of the Galaxy S9, which the sensor hub in the
+	  GNSS receiver reads out. The interface is that of Samsung's driver,
+	  for its sensor HAL.
 
 source "drivers/misc/c2port/Kconfig"
 source "drivers/misc/eeprom/Kconfig"
