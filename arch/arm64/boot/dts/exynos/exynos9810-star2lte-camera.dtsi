@@ -796,3 +796,164 @@
 	};
 
 };
+
+/*
+ * Front camera: S5K3H1 sensor on one I2C bus, its autofocus actuator and
+ * calibration EEPROM on a second one.
+ */
+&pinctrl_peric1 {
+	hsi2c_cam_front_bus: hsi2c-cam-front-bus-pins {
+		samsung,pins = "gpp5-2", "gpp5-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_3>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+	};
+
+	hsi2c_cam_front_bus_in: hsi2c-cam-front-bus-in-pins {
+		samsung,pins = "gpp5-2", "gpp5-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+	};
+
+	hsi2c_cam_front_lens_bus: hsi2c-cam-front-lens-bus-pins {
+		samsung,pins = "gpp5-4", "gpp5-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+	};
+
+	hsi2c_cam_front_lens_bus_in: hsi2c-cam-front-lens-bus-in-pins {
+		samsung,pins = "gpp5-4", "gpp5-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV1>;
+	};
+
+	/* CIS_CLK1: the front sensor's master clock */
+	fimc_is_mclk1_out: fimc-is-mclk1-out-pins {
+		samsung,pins = "gpc1-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+		samsung,pin-drv = <1>;
+	};
+
+	fimc_is_mclk1_fn: fimc-is-mclk1-fn-pins {
+		samsung,pins = "gpc1-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <1>;
+	};
+};
+
+&soc {
+	/* USI wrapper of the PERIC1 USI09 block: i2c@10900000 */
+	usi_peric1_9: usi@10811034 {
+		compatible = "samsung,exynos-usi-v2";
+		reg = <0x10811034 0x4>;
+		clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_USI09_USI_IPCLKPORT_PCLK>,
+			 <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_RSTNSYNC_CLK_PERIC1_USI09_USI_IPCLKPORT_CLK>;
+		usi_v2_mode = "i2c";
+	};
+
+	/* front sensor (PERIC1 USI08's I2C) */
+	hsi2c_cam_front: i2c@108f0000 {
+		compatible = "samsung,exynos7-hsi2c";
+		reg = <0x108f0000 0x1000>;
+		interrupts = <GIC_SPI 433 IRQ_TYPE_LEVEL_HIGH>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_USI08_I2C_IPCLKPORT_IPCLK>,
+			 <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_USI08_I2C_IPCLKPORT_PCLK>;
+		clock-names = "hsi2c", "hsi2c_pclk";
+		samsung,usi-i2c-v2;
+		samsung,scl-clk-stretching;
+		samsung,check-transdone-int;
+		samsung,reset-before-trans;
+		clock-frequency = <400000>;
+		pinctrl-names = "default", "on_i2c", "off_i2c";
+		pinctrl-0 = <&hsi2c_cam_front_bus_in>;
+		pinctrl-1 = <&hsi2c_cam_front_bus>;
+		pinctrl-2 = <&hsi2c_cam_front_bus_in>;
+
+		fimc-is-3h1@35 {
+			compatible = "samsung,exynos5-fimc-is-cis-3h1";
+			reg = <0x35>;
+			id = <1>;
+			setfile = "default";
+		};
+	};
+
+	/* front actuator and EEPROM (PERIC1 USI09) */
+	hsi2c_cam_front_lens: i2c@10900000 {
+		compatible = "samsung,exynos7-hsi2c";
+		reg = <0x10900000 0x1000>;
+		interrupts = <GIC_SPI 434 IRQ_TYPE_LEVEL_HIGH>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		clocks = <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_USI09_USI_IPCLKPORT_IPCLK>,
+			 <&cmu_peric1 CLK_GOUT_BLK_PERIC1_UID_USI09_USI_IPCLKPORT_PCLK>;
+		clock-names = "hsi2c", "hsi2c_pclk";
+		samsung,usi-i2c-v2;
+		samsung,scl-clk-stretching;
+		samsung,check-transdone-int;
+		samsung,reset-before-trans;
+		clock-frequency = <400000>;
+		pinctrl-names = "default", "on_i2c", "off_i2c";
+		pinctrl-0 = <&hsi2c_cam_front_lens_bus_in>;
+		pinctrl-1 = <&hsi2c_cam_front_lens_bus>;
+		pinctrl-2 = <&hsi2c_cam_front_lens_bus_in>;
+
+		fimc-is-actuator@c {
+			compatible = "samsung,exynos5-fimc-is-actuator-ak737x";
+			reg = <0xc>;
+			id = <1>;
+			vendor_product_id = <3 12>;
+			vendor_first_pos = <120>;
+			vendor_first_delay = <10000>;
+		};
+
+		eeprom@51 {
+			compatible = "samsung,front-eeprom-i2c";
+			reg = <0x51>;
+		};
+	};
+};
+
+/ {
+	front_sensor: fimc-is-sensor-front {
+		compatible = "samsung,sensor-module-3h1";
+		pinctrl-names = "pin0", "pin1", "pin2", "release";
+		pinctrl-0 = <>;
+		pinctrl-1 = <&fimc_is_mclk1_out>;
+		pinctrl-2 = <&fimc_is_mclk1_fn>;
+		pinctrl-3 = <>;
+		position = <1>;
+		id = <1>;
+		mclk_ch = <1>;
+		sensor_i2c_ch = <4>;
+		gpio_mclk = <&gpc1 5 GPIO_ACTIVE_HIGH>;
+		gpio_reset = <&gpg2 5 GPIO_ACTIVE_HIGH>;
+		VDD_EXT_1P3_PB02-supply = <&s2mpb02_buck2>;
+		VDDD_1.05V_VT-supply = <&s2mpb02_ldo5>;
+		VDDIO_1.8V_VT-supply = <&s2mpb02_ldo6>;
+		VDDA_2.8V_VT-supply = <&s2mpb02_ldo13>;
+		VDDAF_2.8V_VT-supply = <&s2mpb02_ldo16>;
+
+		af {
+			product_name = <18>;	/* AK737X */
+			i2c_ch = <5>;
+		};
+
+		flash {
+			product_name = <100>;	/* none */
+		};
+
+		ois {
+			product_name = <100>;	/* none */
+		};
+
+		internal_vc {
+		};
+	};
+};
