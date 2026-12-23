@@ -110,3 +110,4 @@ obj-$(CONFIG_SH_CPU_FREQ)		+= sh-cpufreq.o
 obj-$(CONFIG_SPARC_US2E_CPUFREQ)	+= sparc-us2e-cpufreq.o
 obj-$(CONFIG_SPARC_US3_CPUFREQ)		+= sparc-us3-cpufreq.o
 obj-$(CONFIG_ARM_EXYNOS9810_CPUFREQ)	+= exynos9810-cpufreq.o
+obj-$(CONFIG_ARM_EXYNOS9810_BOOST)	+= exynos9810-boost.o

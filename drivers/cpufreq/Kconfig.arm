@@ -191,6 +191,15 @@ config ARM_EXYNOS9810_CPUFREQ
 	  Changes the Cortex-A55 and Mongoose M3 cluster frequencies by asking the
 	  APM firmware, which also sets the voltages.
 
+config ARM_EXYNOS9810_BOOST
+	bool "Exynos 9810 big core boosting"
+	depends on ARM_EXYNOS9810_CPUFREQ && HOTPLUG_CPU
+	default y
+	help
+	  Turns spare Mongoose M3 cores off while only one or two tasks are
+	  heavy, so those can run faster than the 1794 MHz allowed with all
+	  four cores on. Takes the vendor kernel's rules for when to do so.
+
 config ARM_S5PV210_CPUFREQ
 	bool "Samsung S5PV210 and S5PC110"
 	depends on CPU_S5PV210 || COMPILE_TEST
