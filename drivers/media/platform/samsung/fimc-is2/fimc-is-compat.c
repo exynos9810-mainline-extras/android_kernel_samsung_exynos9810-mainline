@@ -206,6 +206,8 @@ static struct fimc_is_qos_domain {
 	const char *name;
 	unsigned long floor_khz;
 	unsigned long active_khz;
+	/* for a clock that takes minimums only, the highest it accepts */
+	unsigned long max_khz;
 	struct clk *clk;
 	unsigned long base;
 	bool voted;
@@ -214,7 +216,7 @@ static struct fimc_is_qos_domain {
 	/* the ISP buses run at 466 MHz: the 4.9 kernel's level for that is 690 */
 	[PM_QOS_INTCAM_THROUGHPUT] = { "intcam", 630000, 690000 },
 	[PM_QOS_CAM_THROUGHPUT] = { "cam", 590000 },
-	[PM_QOS_BUS_THROUGHPUT] = { "mif", 208000 },
+	[PM_QOS_BUS_THROUGHPUT] = { "mif", .max_khz = 1794000 },
 };
 
 int fimc_is_qos_probe(struct device *dev)
@@ -259,9 +261,13 @@ static void fimc_is_qos_vote(enum fimc_is_qos_class class, s32 khz)
 
 	min = khz ? max_t(unsigned long, khz, d->active_khz) * 1000UL : 0;
 	rate = max3(min, d->base, d->floor_khz * 1000);
-	ret = clk_set_min_rate(d->clk, min);
-	if (!ret)
-		ret = clk_set_rate(d->clk, rate);
+	if (d->max_khz) {
+		ret = clk_set_min_rate(d->clk, min(min, d->max_khz * 1000));
+	} else {
+		ret = clk_set_min_rate(d->clk, min);
+		if (!ret)
+			ret = clk_set_rate(d->clk, rate);
+	}
 	if (ret)
 		pr_warn("fimc-is: %s clock vote of %d kHz failed: %d\n",
 			d->name, khz, ret);

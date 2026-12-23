@@ -3287,7 +3287,9 @@ static int abox_qos_vote_update(struct device *dev,
 	if (vote->value == value)
 		return 0;
 
-	if (vote->clk)
+	if (vote == &abox_qos_mif && vote->clk)
+		ret = clk_set_min_rate(vote->clk, (unsigned long)value * 1000);
+	else if (vote->clk)
 		ret = clk_set_rate(vote->clk, (unsigned long)value * 1000);
 	else if (vote->active)
 		ret = freq_qos_update_request(&vote->freq_req, value);
