@@ -1466,7 +1466,7 @@ int sipc5_init_io_device(struct io_device *iod)
 			mif_info("%s: ERR! misc_register failed\n", iod->name);
 
 		if (iod->id == SIPC_CH_ID_CPLOG1) {
-			iod->ndev = alloc_netdev(0, iod->name,
+			iod->ndev = alloc_netdev(sizeof(*vnet), iod->name,
 					NET_NAME_UNKNOWN, vnet_setup);
 			if (!iod->ndev) {
 				mif_info("%s: ERR! alloc_netdev fail\n", iod->name);
@@ -1478,6 +1478,8 @@ int sipc5_init_io_device(struct io_device *iod)
 			if (ret) {
 				mif_info("%s: ERR! register_netdev fail\n", iod->name);
 				free_netdev(iod->ndev);
+				iod->ndev = NULL;
+				return ret;
 			}
 
 			vnet = netdev_priv(iod->ndev);
@@ -1509,6 +1511,8 @@ int sipc5_init_io_device(struct io_device *iod)
 		if (ret) {
 			mif_info("%s: ERR! register_netdev fail\n", iod->name);
 			free_netdev(iod->ndev);
+			iod->ndev = NULL;
+			return ret;
 		}
 
 		mif_debug("iod 0x%pK\n", iod);
