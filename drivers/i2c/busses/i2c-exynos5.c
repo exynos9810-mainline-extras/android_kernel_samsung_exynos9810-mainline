@@ -843,8 +843,12 @@ static bool exynos5_i2c_poll_irqs_timeout(struct exynos5_i2c *i2c,
 static int exynos5_i2c_xfer_msg(struct exynos5_i2c *i2c,
 			      struct i2c_msg *msgs, int stop)
 {
-	unsigned long time_left;
+	unsigned long time_left, timeout;
 	int ret;
+
+	/* twice the time the bytes take on the wire, on top of the slack */
+	timeout = EXYNOS5_I2C_TIMEOUT +
+		  msecs_to_jiffies(msgs->len * 2 * 9 / (i2c->op_clock / 1000));
 
 	i2c->msg = msgs;
 	i2c->msg_ptr = 0;
@@ -856,10 +860,9 @@ static int exynos5_i2c_xfer_msg(struct exynos5_i2c *i2c,
 
 	if (!i2c->atomic)
 		time_left = wait_for_completion_timeout(&i2c->msg_complete,
-							EXYNOS5_I2C_TIMEOUT);
+							timeout);
 	else
-		time_left = exynos5_i2c_poll_irqs_timeout(i2c,
-							  EXYNOS5_I2C_TIMEOUT);
+		time_left = exynos5_i2c_poll_irqs_timeout(i2c, timeout);
 
 	if (time_left == 0) {
 		ret = -ETIMEDOUT;
