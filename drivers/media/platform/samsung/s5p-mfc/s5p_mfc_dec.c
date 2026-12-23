@@ -360,7 +360,8 @@ static int vidioc_g_fmt(struct file *file, void *priv, struct v4l2_format *f)
 	pix_mp = &f->fmt.pix_mp;
 	if (f->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE &&
 	    (ctx->state == MFCINST_GOT_INST || ctx->state ==
-						MFCINST_RES_CHANGE_END)) {
+						MFCINST_RES_CHANGE_END) &&
+	    vb2_is_streaming(&ctx->vq_src) && ctx->src_queue_cnt) {
 		/* If the MFC is parsing the header,
 		 * so wait until it is finished */
 		s5p_mfc_wait_for_done_ctx(ctx, S5P_MFC_R2H_CMD_SEQ_DONE_RET,
