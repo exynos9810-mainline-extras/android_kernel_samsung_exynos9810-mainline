@@ -29,6 +29,8 @@
 	sysmmu_abox: iommu@17e00000 {
 		compatible = "samsung,exynos-sysmmu";
 		reg = <0x17e00000 0x9000>;
+		/* Calliope stays resident and runs from DRAM through s2idle */
+		samsung,active-in-suspend;
 		interrupts = <GIC_SPI 79 IRQ_TYPE_LEVEL_HIGH>;
 		clocks = <&cmu_aud CLK_GOUT_AUD_SYSMMU_ACLK>,
 			 <&cmu_aud CLK_GOUT_AUD_SYSMMU_PCLK>;
