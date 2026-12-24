@@ -14,9 +14,11 @@
 #include <linux/module.h>
 #include <linux/slab.h>
 #include <linux/i2c.h>
+#include <linux/iio/consumer.h>
 #include <linux/delay.h>
 #include <linux/interrupt.h>
 #include <linux/platform_device.h>
+#include <linux/property.h>
 #include <linux/pm.h>
 #include <linux/power_supply.h>
 #include <linux/power/max17042_battery.h>
@@ -77,6 +79,7 @@ struct max17042_chip {
 	struct device *dev;
 	struct regmap *regmap;
 	struct power_supply *battery;
+	struct power_supply_desc psy_desc;
 	enum max170xx_chip_type chip_type;
 	struct max17042_config_data *config_data;
 	struct delayed_work work;
@@ -93,6 +96,10 @@ struct max17042_chip {
 	int    vmax;	/* in millivolts */
 	int    temp_min;	/* in tenths of degree Celsius */
 	int    temp_max;	/* in tenths of degree Celsius */
+	/* board thermistor, for gauges whose temperature the host supplies */
+	struct iio_channel *therm;
+	u32    *therm_table;	/* (millicelsius, ADC value) pairs */
+	int    therm_points;
 };
 
 static enum power_supply_property max17042_battery_props[] = {
@@ -126,11 +133,96 @@ static enum power_supply_property max17042_battery_props[] = {
 	POWER_SUPPLY_PROP_CURRENT_AVG,
 };
 
+/*
+ * The table is in rising temperature and so falling ADC value, as for
+ * generic-adc-thermal. Readings beyond either end are clamped to it.
+ */
+static int max17042_thermistor_temp(struct max17042_chip *chip, int raw)
+{
+	const u32 *t = chip->therm_table;
+	int i, hi_temp, hi_adc, lo_temp, lo_adc;
+
+	for (i = 0; i < chip->therm_points; i++)
+		if (raw >= (int)t[2 * i + 1])
+			break;
+
+	if (i == 0)
+		return (int)t[0];
+	if (i == chip->therm_points)
+		return (int)t[2 * (i - 1)];
+
+	lo_temp = (int)t[2 * (i - 1)];
+	lo_adc = (int)t[2 * (i - 1) + 1];
+	hi_temp = (int)t[2 * i];
+	hi_adc = (int)t[2 * i + 1];
+
+	return lo_temp + mult_frac(hi_temp - lo_temp, lo_adc - raw,
+				   lo_adc - hi_adc);
+}
+
+static int max17042_read_thermistor(struct max17042_chip *chip, int *temp)
+{
+	int raw, ret;
+
+	ret = iio_read_channel_raw(chip->therm, &raw);
+	if (ret < 0)
+		return ret;
+
+	/* millicelsius to the deci-centigrade scale */
+	*temp = max17042_thermistor_temp(chip, raw) / 100;
+
+	/* the gauge compensates its estimate with what it is told here */
+	return regmap_write(chip->regmap, MAX17042_TEMP,
+			    (u16)(*temp * 256 / 10));
+}
+
+static int max17042_init_thermistor(struct max17042_chip *chip)
+{
+	struct device *dev = chip->dev;
+	int n, i, ret;
+
+	if (!IS_REACHABLE(CONFIG_IIO) ||
+	    !device_property_present(dev, "temperature-lookup-table"))
+		return 0;
+
+	n = device_property_count_u32(dev, "temperature-lookup-table");
+	if (n < 4 || n % 2)
+		return dev_err_probe(dev, -EINVAL,
+				     "bad temperature-lookup-table\n");
+
+	chip->therm_table = devm_kcalloc(dev, n, sizeof(*chip->therm_table),
+					 GFP_KERNEL);
+	if (!chip->therm_table)
+		return -ENOMEM;
+
+	ret = device_property_read_u32_array(dev, "temperature-lookup-table",
+					     chip->therm_table, n);
+	if (ret)
+		return ret;
+
+	chip->therm_points = n / 2;
+	for (i = 1; i < chip->therm_points; i++)
+		if (chip->therm_table[2 * i + 1] >=
+		    chip->therm_table[2 * i - 1])
+			return dev_err_probe(dev, -EINVAL,
+					     "temperature-lookup-table is not in falling ADC order\n");
+
+	chip->therm = devm_iio_channel_get(dev, "thermistor");
+	if (IS_ERR(chip->therm))
+		return dev_err_probe(dev, PTR_ERR(chip->therm),
+				     "failed to get the thermistor channel\n");
+
+	return 0;
+}
+
 static int max17042_get_temperature(struct max17042_chip *chip, int *temp)
 {
 	int ret;
 	u32 data;
 	struct regmap *map = chip->regmap;
+
+	if (chip->therm)
+		return max17042_read_thermistor(chip, temp);
 
 	ret = regmap_read(map, MAX17042_TEMP, &data);
 	if (ret < 0)
@@ -144,6 +236,7 @@ static int max17042_get_temperature(struct max17042_chip *chip, int *temp)
 
 static int max17042_get_status(struct max17042_chip *chip, int *status)
 {
+	union power_supply_propval val;
 	int ret, charge_full, charge_now;
 	int current_now;
 	u32 data;
@@ -178,6 +271,20 @@ static int max17042_get_status(struct max17042_chip *chip, int *status)
 
 	if ((charge_full - charge_now) <= MAX17042_FULL_THRESHOLD) {
 		*status = POWER_SUPPLY_STATUS_FULL;
+		return 0;
+	}
+
+	/*
+	 * Take the charger's word where it has one. With a weak source the
+	 * current changes sign with the load from one reading to the next,
+	 * and near zero it does so even when the charger is off.
+	 */
+	if (!power_supply_get_property_from_supplier(chip->battery,
+						     POWER_SUPPLY_PROP_STATUS,
+						     &val) &&
+	    (val.intval == POWER_SUPPLY_STATUS_CHARGING ||
+	     val.intval == POWER_SUPPLY_STATUS_NOT_CHARGING)) {
+		*status = val.intval;
 		return 0;
 	}
 
@@ -1424,6 +1531,7 @@ static const struct power_supply_desc max17042_no_current_sense_psy_desc = {
 	.get_property	= max17042_get_property,
 	.set_property	= max17042_set_property,
 	.property_is_writeable	= max17042_property_is_writeable,
+	.external_power_changed	= power_supply_changed,
 	.init		= max17042_init_battery,
 	.properties	= max17042_battery_props,
 	.num_properties	= ARRAY_SIZE(max17042_battery_props) - 2,
@@ -1474,6 +1582,10 @@ static int max17042_probe(struct i2c_client *client, struct device *dev, int irq
 		use_default_config = true;
 	}
 
+	ret = max17042_init_thermistor(chip);
+	if (ret)
+		return ret;
+
 	dev_set_drvdata(dev, chip);
 	psy_cfg.drv_data = chip;
 	psy_cfg.fwnode = dev_fwnode(dev);
@@ -1482,6 +1594,9 @@ static int max17042_probe(struct i2c_client *client, struct device *dev, int irq
 	 * CURRENT_NOW and CURRENT_AVG properties should be invisible. */
 	if (!chip->enable_current_sense)
 		max17042_desc = &max17042_no_current_sense_psy_desc;
+	chip->psy_desc = *max17042_desc;
+	if (of_device_is_compatible(dev->of_node, "maxim,max77705-battery"))
+		chip->psy_desc.name = "battery";
 
 	if (chip->r_sns == 0)
 		chip->r_sns = MAX17042_DEFAULT_SNS_RESISTOR;
@@ -1503,7 +1618,7 @@ static int max17042_probe(struct i2c_client *client, struct device *dev, int irq
 	dev_dbg(dev, "task period: %#.4x (%d)\n", chip->task_period,
 		chip->task_period);
 
-	chip->battery = devm_power_supply_register(dev, max17042_desc,
+	chip->battery = devm_power_supply_register(dev, &chip->psy_desc,
 						   &psy_cfg);
 	if (IS_ERR(chip->battery))
 		return dev_err_probe(dev, PTR_ERR(chip->battery),
@@ -1563,20 +1678,8 @@ static int max17042_probe(struct i2c_client *client, struct device *dev, int irq
 
 static int max17042_i2c_probe(struct i2c_client *client)
 {
-	const struct i2c_device_id *id = i2c_client_get_device_id(client);
-	const struct acpi_device_id *acpi_id = NULL;
 	struct device *dev = &client->dev;
-	enum max170xx_chip_type chip_type;
-
-	if (id) {
-		chip_type = id->driver_data;
-	} else {
-		acpi_id = acpi_match_device(dev->driver->acpi_match_table, dev);
-		if (!acpi_id)
-			return -ENODEV;
-
-		chip_type = acpi_id->driver_data;
-	}
+	enum max170xx_chip_type chip_type = (uintptr_t)i2c_get_match_data(client);
 
 	return max17042_probe(client, dev, client->irq, chip_type);
 }
@@ -1595,7 +1698,12 @@ static int max17042_platform_probe(struct platform_device *pdev)
 	device_set_of_node_from_dev(dev, dev->parent);
 
 	id = platform_get_device_id(pdev);
-	irq = platform_get_irq(pdev, 0);
+	/* the MAX77705 fuel gauge cell comes without an interrupt */
+	irq = platform_get_irq_optional(pdev, 0);
+	if (irq == -ENXIO)
+		irq = 0;
+	else if (irq < 0)
+		return irq;
 
 	return max17042_probe(i2c, dev, irq, id->driver_data);
 }
@@ -1677,6 +1785,7 @@ static const struct i2c_device_id max17042_id[] = {
 	{ .name = "max17047", .driver_data = MAXIM_DEVICE_TYPE_MAX17047 },
 	{ .name = "max17050", .driver_data = MAXIM_DEVICE_TYPE_MAX17050 },
 	{ .name = "max17055", .driver_data = MAXIM_DEVICE_TYPE_MAX17055 },
+	{ .name = "max77705-battery", .driver_data = MAXIM_DEVICE_TYPE_MAX17047 },
 	{ .name = "max77759-fg", .driver_data = MAXIM_DEVICE_TYPE_MAX77759 },
 	{ .name = "max77849-battery", .driver_data = MAXIM_DEVICE_TYPE_MAX17047 },
 	{ }
