@@ -29,6 +29,15 @@ config EXYNOS_CHIPID
 	help
 	  Support for Samsung Exynos SoC ChipID and Adaptive Supply Voltage.
 	  This driver can also be built as module (exynos_chipid).
+
+config EXYNOS9810_BTS
+	bool "Exynos9810 bus traffic shaper"
+	depends on ARCH_EXYNOS || COMPILE_TEST
+	help
+	  Set up the priorities and request limits of the masters on the
+	  Exynos9810 bus, so that the camera and the display are not starved
+	  of memory bandwidth by the video codec or the GPU.
+
 config EXYNOS9810_ACPM
 	bool "Exynos 9810 ACPM (APM firmware) IPC"
 	depends on ARCH_EXYNOS || COMPILE_TEST
