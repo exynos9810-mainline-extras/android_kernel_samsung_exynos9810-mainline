@@ -430,6 +430,9 @@ struct fimc_is_device_sensor {
 int fimc_is_sensor_open(struct fimc_is_device_sensor *device,
 	struct fimc_is_video_ctx *vctx);
 int fimc_is_sensor_close(struct fimc_is_device_sensor *device);
+#ifdef CONFIG_SECURE_CAMERA_USE
+bool fimc_is_sensor_iris_blocked(void);
+#endif
 #ifdef CONFIG_USE_SENSOR_GROUP
 int fimc_is_sensor_s_input(struct fimc_is_device_sensor *device,
 	u32 input,

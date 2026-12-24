@@ -831,6 +831,15 @@ static ssize_t store_en_fixed_sensor(struct device *dev,
 #endif
 #endif
 
+#ifdef CONFIG_SECURE_CAMERA_USE
+static ssize_t iris_blocked_show(struct device *dev,
+				 struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%d\n", fimc_is_sensor_iris_blocked());
+}
+static DEVICE_ATTR_RO(iris_blocked);
+#endif
+
 static DEVICE_ATTR(en_clk_gate, 0644, show_en_clk_gate, store_en_clk_gate);
 static DEVICE_ATTR(clk_gate_mode, 0644, show_clk_gate_mode, store_clk_gate_mode);
 static DEVICE_ATTR(en_dvfs, 0644, show_en_dvfs, store_en_dvfs);
@@ -1282,6 +1291,11 @@ static int fimc_is_probe(struct platform_device *pdev)
 	sysfs_debug.pattern_fps = 0;
 
 	ret = sysfs_create_group(&core->pdev->dev.kobj, &fimc_is_debug_attr_group);
+#ifdef CONFIG_SECURE_CAMERA_USE
+	/* polled by the iris service, which must give way to the picture cameras */
+	if (device_create_file(&core->pdev->dev, &dev_attr_iris_blocked))
+		probe_err("cannot create iris_blocked\n");
+#endif
 
 	s = pinctrl_lookup_state(pdata->pinctrl, "release");
 

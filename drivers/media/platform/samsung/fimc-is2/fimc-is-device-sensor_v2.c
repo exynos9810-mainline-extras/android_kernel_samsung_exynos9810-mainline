@@ -1776,6 +1776,77 @@ err_open_state:
 
 }
 
+#ifdef CONFIG_SECURE_CAMERA_USE
+/*
+ * The iris camera and the picture cameras share the CSI DMA buffer memory.
+ * Running both at once breaks the picture stream, and reopening it afterwards
+ * makes the IS write to unmapped memory. So only one side runs: the iris is
+ * refused while a picture camera is on, and a picture camera waits for the iris
+ * to stop. The iris is opened past the camera service, which cannot do this.
+ */
+#define IRIS_YIELD_TIMEOUT_MS	2000
+
+static DEFINE_MUTEX(sensor_claim_lock);
+static DECLARE_WAIT_QUEUE_HEAD(sensor_claim_wait);
+static unsigned long sensor_claims;	/* bit per sensor position */
+static int sensor_claim_waiters;
+
+static int fimc_is_sensor_claim(u32 position)
+{
+	int ret = 0;
+
+	mutex_lock(&sensor_claim_lock);
+	if (position == SENSOR_POSITION_SECURE) {
+		if ((sensor_claims & ~BIT(SENSOR_POSITION_SECURE)) || sensor_claim_waiters)
+			ret = -EBUSY;
+	} else if (sensor_claims & BIT(SENSOR_POSITION_SECURE)) {
+		sensor_claim_waiters++;
+		mutex_unlock(&sensor_claim_lock);
+		wait_event_timeout(sensor_claim_wait,
+				   !(READ_ONCE(sensor_claims) & BIT(SENSOR_POSITION_SECURE)),
+				   msecs_to_jiffies(IRIS_YIELD_TIMEOUT_MS));
+		mutex_lock(&sensor_claim_lock);
+		sensor_claim_waiters--;
+		if (sensor_claims & BIT(SENSOR_POSITION_SECURE))
+			ret = -EBUSY;
+	}
+	if (!ret)
+		sensor_claims |= BIT(position);
+	mutex_unlock(&sensor_claim_lock);
+
+	return ret;
+}
+
+static void fimc_is_sensor_unclaim(u32 position)
+{
+	mutex_lock(&sensor_claim_lock);
+	sensor_claims &= ~BIT(position);
+	mutex_unlock(&sensor_claim_lock);
+	wake_up_all(&sensor_claim_wait);
+}
+
+/* True while the iris must not run: a picture camera is on or wants to be. */
+bool fimc_is_sensor_iris_blocked(void)
+{
+	bool blocked;
+
+	mutex_lock(&sensor_claim_lock);
+	blocked = (sensor_claims & ~BIT(SENSOR_POSITION_SECURE)) || sensor_claim_waiters;
+	mutex_unlock(&sensor_claim_lock);
+
+	return blocked;
+}
+#else
+static int fimc_is_sensor_claim(u32 position)
+{
+	return 0;
+}
+
+static void fimc_is_sensor_unclaim(u32 position)
+{
+}
+#endif
+
 int fimc_is_sensor_close(struct fimc_is_device_sensor *device)
 {
 	int ret = 0;
@@ -1853,6 +1924,8 @@ int fimc_is_sensor_close(struct fimc_is_device_sensor *device)
 		merr("fimc_is_resource_put is fail", device);
 
 	clear_bit(device->position, &core->sensor_map);
+	if (test_bit(FIMC_IS_SENSOR_S_INPUT, &device->state))
+		fimc_is_sensor_unclaim(device->position);
 	clear_bit(FIMC_IS_SENSOR_OPEN, &device->state);
 	clear_bit(FIMC_IS_SENSOR_S_INPUT, &device->state);
 	clear_bit(FIMC_IS_SENSOR_S_CONFIG, &device->state);
@@ -1891,6 +1964,7 @@ int fimc_is_sensor_s_input(struct fimc_is_device_sensor *device,
 	u32 sensor_index;
 	u32 module_count;
 	u32 sensor_id;
+	bool claimed = false;
 
 	FIMC_BUG(!device);
 	FIMC_BUG(!device->pdata);
@@ -1907,6 +1981,13 @@ int fimc_is_sensor_s_input(struct fimc_is_device_sensor *device,
 	module_enum = device->module_enum;
 	groupmgr = device->groupmgr;
 	group = &device->group_sensor;
+
+	ret = fimc_is_sensor_claim(input);
+	if (ret) {
+		mwarn("sensor position %d is busy", device, input);
+		goto p_err;
+	}
+	claimed = true;
 
 	ret = fimc_is_group_init(groupmgr, group, GROUP_INPUT_OTF, video_id, true);
 	if (ret) {
@@ -2266,6 +2347,8 @@ int fimc_is_sensor_s_input(struct fimc_is_device_sensor *device,
 	set_bit(FIMC_IS_SENSOR_S_INPUT, &device->state);
 
 p_err:
+	if (ret && claimed)
+		fimc_is_sensor_unclaim(input);
 #if defined(CONFIG_SECURE_CAMERA_USE)
 	if (ret && (device->pdata->scenario == SENSOR_SCENARIO_SECURE)) {
 #if !defined(USE_NONE_SECURED_CAMERA)
