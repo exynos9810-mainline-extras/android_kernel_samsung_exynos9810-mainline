@@ -14,6 +14,7 @@
 #include <linux/clk-provider.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
 
 #include <dt-bindings/clock/samsung,exynos9810.h>
 
@@ -2822,6 +2823,13 @@ static int __init exynos9810_cmu_probe(struct platform_device *pdev)
 	const struct samsung_cmu_info *info;
 	struct device *dev = &pdev->dev;
 
+	/*
+	 * A controller inside a gated power domain uses runtime PM, so that
+	 * the clock core powers the block before it touches the registers.
+	 */
+	if (of_property_present(dev->of_node, "power-domains"))
+		return exynos_arm64_register_cmu_pm(pdev, true);
+
 	info = of_device_get_match_data(dev);
 	exynos_arm64_register_cmu(dev, dev->of_node, info);
 
@@ -2863,11 +2871,17 @@ static const struct of_device_id exynos9810_cmu_of_match[] = {
 	{ }
 };
 
+static const struct dev_pm_ops exynos9810_cmu_pm_ops = {
+	RUNTIME_PM_OPS(exynos_arm64_cmu_suspend, exynos_arm64_cmu_resume, NULL)
+	LATE_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
+};
+
 static struct platform_driver exynos9810_cmu_driver __refdata = {
 	.driver = {
 		.name = "exynos9810-cmu",
 		.of_match_table = exynos9810_cmu_of_match,
 		.suppress_bind_attrs = true,
+		.pm = pm_ptr(&exynos9810_cmu_pm_ops),
 	},
 	.probe = exynos9810_cmu_probe,
 };

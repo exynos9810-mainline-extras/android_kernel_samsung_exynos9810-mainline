@@ -882,6 +882,7 @@
 			compatible = "samsung,exynos9810-cmu-mfc";
 			reg = <0x17800000 0x8000>;
 			#clock-cells = <1>;
+			power-domains = <&pd_mfc>;
 		};
 
 		sysmmu_mfc0: iommu@17880000 {
@@ -921,6 +922,7 @@
 			/* set here, while the bootloader still has the domain powered */
 			assigned-clocks = <&cmu_g2d CLK_MUX_CLKCMU_G2D_MSCL_USER>;
 			assigned-clock-parents = <&cmu_top CLK_CLKCMU_G2D_MSCL>;
+			power-domains = <&pd_g2d>;
 		};
 
 		sysmmu_smfc: iommu@17780000 {
@@ -948,18 +950,21 @@
 			compatible = "samsung,exynos9810-cmu-isppre";
 			reg = <0x16200000 0x8000>;
 			#clock-cells = <1>;
+			power-domains = <&pd_isppre>;
 		};
 
 		cmu_isphq: clock-controller@16600000 {
 			compatible = "samsung,exynos9810-cmu-isphq";
 			reg = <0x16600000 0x8000>;
 			#clock-cells = <1>;
+			power-domains = <&pd_isphq>;
 		};
 
 		cmu_isplp: clock-controller@16400000 {
 			compatible = "samsung,exynos9810-cmu-isplp";
 			reg = <0x16400000 0x8000>;
 			#clock-cells = <1>;
+			power-domains = <&pd_isplp>;
 		};
 
 		pd_g2d: power-domain@14064038 {
@@ -996,7 +1001,8 @@
 						 0x3028 0x302c 0x3030 0x3034 0x3038 0x303c 0x3040
 						 0x3044 0x3048 0x304c 0x3050 0x3054 0x3058 0x305c>;
 			samsung,sysreg-save-regs = <0x0104>;
-			clocks = <&cmu_mfc CLK_MUX_CLKCMU_MFC_BUS_USER>;
+			/* the parent: the controller of the block is itself in this domain */
+			clocks = <&cmu_top CLK_CLKCMU_MFC_BUS>;
 		};
 
 		pd_isppre: power-domain@14064048 {
