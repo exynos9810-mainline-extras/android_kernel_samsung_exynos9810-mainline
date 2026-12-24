@@ -16,6 +16,7 @@
 #include <linux/cpumask.h>
 #include <linux/init.h>
 #include <linux/moduleparam.h>
+#include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/sched.h>
 #include <linux/sched/topology.h>
@@ -47,6 +48,9 @@ static bool boost_enabled = true;
 static unsigned int mode = 4;	/* big cores wanted on: 1, 2 or 4 */
 static unsigned int candidate, held;
 static unsigned long switches;
+/* protects the core switching state above */
+static DEFINE_MUTEX(boost_lock);
+static unsigned int holds;
 
 static bool cluster_busy(const struct cpumask *cpus)
 {
@@ -94,7 +98,7 @@ static unsigned int pick_mode(void)
 {
 	unsigned int big, little;
 
-	if (!READ_ONCE(boost_enabled) || !exynos9810_cpufreq_can_boost())
+	if (holds || !READ_ONCE(boost_enabled) || !exynos9810_cpufreq_can_boost())
 		return 4;
 
 	if (cluster_busy(&big_cpus) && cluster_busy(&little_cpus))
@@ -138,11 +142,34 @@ static void set_big_cores(unsigned int wanted)
 	}
 }
 
+void exynos9810_boost_hold(void)
+{
+	mutex_lock(&boost_lock);
+	holds++;
+	if (mode != 4) {
+		mode = 4;
+		switches++;
+	}
+	held = 0;
+	set_big_cores(4);
+	mutex_unlock(&boost_lock);
+}
+
+void exynos9810_boost_release(void)
+{
+	mutex_lock(&boost_lock);
+	if (!WARN_ON(!holds))
+		holds--;
+	mutex_unlock(&boost_lock);
+}
+
 static void boost_work_fn(struct work_struct *work)
 {
-	unsigned int target = pick_mode();
+	unsigned int target;
 	bool active;
 
+	mutex_lock(&boost_lock);
+	target = pick_mode();
 	if (target < mode) {
 		held = target == candidate ? held + 1 : 1;
 		candidate = target;
@@ -163,6 +190,7 @@ out:
 	active = mode != 4 || held ||
 		 heavy_cpus(&big_cpus, BIG_IDLE, BIG_IDLE, false) ||
 		 heavy_cpus(&little_cpus, LITTLE_HEAVY, LITTLE_IDLE, false);
+	mutex_unlock(&boost_lock);
 	queue_delayed_work(boost_wq, &boost_work,
 			   msecs_to_jiffies(active ? SAMPLE_ACTIVE_MS : SAMPLE_IDLE_MS));
 }

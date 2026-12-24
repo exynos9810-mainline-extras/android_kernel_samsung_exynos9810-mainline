@@ -11,6 +11,7 @@
  */
 
 #include <linux/module.h>
+#include <linux/soc/samsung/exynos9810-cpufreq.h>
 #include <linux/delay.h>
 #include <linux/kernel.h>
 #include <linux/errno.h>
@@ -2171,6 +2172,7 @@ int fimc_is_ischain_runtime_suspend(struct device *dev)
 	info("FIMC_IS runtime suspend in\n");
 
 	CALL_MEMOP(mem, suspend, mem->default_ctx);
+	exynos9810_boost_release();
 
 #if defined(CONFIG_FIMC_IS_BUS_DEVFREQ) && defined(CONFIG_EXYNOS_BTS)
 #if defined(CONFIG_EXYNOS7870_BTS) || defined(CONFIG_EXYNOS7880_BTS)
@@ -2258,6 +2260,12 @@ int fimc_is_ischain_runtime_resume(struct device *dev)
 
 	info("FIMC_IS runtime resume in\n");
 
+	/*
+	 * Switching big cores while the ISP library handles interrupts can
+	 * hang the system in stop_machine(), cause not yet known.
+	 */
+	exynos9810_boost_hold();
+
 	ret = fimc_is_ischain_runtime_resume_pre(dev);
 	if (ret) {
 		err("fimc_is_runtime_resume_pre is fail(%d)", ret);
@@ -2335,6 +2343,9 @@ int fimc_is_ischain_runtime_resume(struct device *dev)
 #endif
 
 p_err:
+	/* a failed resume is not followed by a suspend */
+	if (ret)
+		exynos9810_boost_release();
 	info("FIMC-IS runtime resume out\n");
 	return ret;
 }
