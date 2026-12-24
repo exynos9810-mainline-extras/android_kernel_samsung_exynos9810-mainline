@@ -28,6 +28,7 @@ properties:
           - samsung,exynos5433-uart
           - samsung,exynos850-uart
           - samsung,exynos8895-uart
+          - samsung,exynos9810-uart
       - items:
           - enum:
               - samsung,exynos2200-uart
@@ -172,6 +173,7 @@ allOf:
             enum:
               - google,gs101-uart
               - samsung,exynos8895-uart
+              - samsung,exynos9810-uart
     then:
       required:
         - samsung,uart-fifosize

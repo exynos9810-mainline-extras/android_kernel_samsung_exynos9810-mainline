@@ -65,6 +65,12 @@ properties:
   "#iommu-cells":
     const: 0
 
+  samsung,active-in-suspend:
+    type: boolean
+    description:
+      The peripheral keeps running through system sleep, so its translation
+      has to stay enabled.
+
   power-domains:
     description: |
       Required if the System MMU is needed to gate its power.

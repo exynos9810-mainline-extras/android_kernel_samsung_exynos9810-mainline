@@ -509,6 +509,8 @@ patternProperties:
     description: Efinix, Inc.
   "^egnite,.*":
     description: egnite GmbH
+  "^egistec,.*":
+    description: Egis Technology Inc.
   "^einfochips,.*":
     description: Einfochips
   "^eink,.*":

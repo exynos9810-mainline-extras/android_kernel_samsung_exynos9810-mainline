@@ -67,6 +67,29 @@ properties:
       Voltage threshold to report battery as over voltage (in mV).
       Default is not to report over-voltage events.
 
+  io-channels:
+    maxItems: 1
+    description:
+      ADC channel of a board thermistor, for boards where the host measures
+      the battery temperature and supplies it to the gauge.
+
+  io-channel-names:
+    const: thermistor
+
+  temperature-lookup-table:
+    $ref: /schemas/types.yaml#/definitions/int32-matrix
+    description:
+      Pairs of temperature (in millicelsius) and ADC value of the thermistor,
+      in rising temperature and falling ADC value.
+    items:
+      items:
+        - description: temperature in millicelsius
+        - description: ADC value
+
+dependencies:
+  io-channels: [io-channel-names, temperature-lookup-table]
+  temperature-lookup-table: [io-channels]
+
 required:
   - compatible
   - reg

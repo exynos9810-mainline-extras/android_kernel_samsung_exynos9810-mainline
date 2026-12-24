@@ -17,7 +17,9 @@ properties:
           - samsung,exynos5250-trng
           - samsung,exynos850-trng
       - items:
-          - const: google,gs101-trng
+          - enum:
+              - google,gs101-trng
+              - samsung,exynos9810-trng
           - const: samsung,exynos850-trng
 
   clocks:
@@ -38,9 +40,19 @@ required:
   - compatible
   - clocks
   - clock-names
-  - reg
 
 allOf:
+  # Exynos9810 reaches the generator through the secure monitor only
+  - if:
+      not:
+        properties:
+          compatible:
+            contains:
+              const: samsung,exynos9810-trng
+    then:
+      required:
+        - reg
+
   - if:
       properties:
         compatible:

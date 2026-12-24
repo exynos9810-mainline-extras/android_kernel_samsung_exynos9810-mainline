@@ -418,6 +418,13 @@ properties:
         $ref: /schemas/graph.yaml#/properties/port
         description: Super Speed (SS) data bus.
 
+  snps,stay-awake-when-connected:
+    description:
+      Keep the system awake while a USB host session is up in peripheral
+      mode. Set this where the controller loses the session over system
+      suspend.
+    type: boolean
+
   wakeup-source:
     $ref: /schemas/types.yaml#/definitions/flag
     description:

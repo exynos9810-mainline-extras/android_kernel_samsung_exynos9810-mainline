@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/rtc/samsung,exynos9810-s2mps18-rtc.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Samsung S2MPS18 PMIC RTC on the Exynos 9810
+
+maintainers:
+  - Sourajit Karmakar <sourajit.karmakar@gmail.com>
+
+description:
+  RTC block of the S2MPS18 PMIC. The PMIC sits on a bus owned by the APM
+  firmware, so its registers are reached through an ACPM IPC channel.
+
+allOf:
+  - $ref: rtc.yaml#
+
+properties:
+  compatible:
+    const: samsung,exynos9810-s2mps18-rtc
+
+  samsung,acpm:
+    $ref: /schemas/types.yaml#/definitions/phandle-array
+    items:
+      - items:
+          - description: the ACPM firmware interface
+          - description: IPC channel of the PMIC
+    description: ACPM channel carrying the PMIC register accesses.
+
+  interrupts:
+    maxItems: 1
+    description: The PMIC's interrupt line, used for the alarm.
+
+required:
+  - compatible
+  - samsung,acpm
+  - interrupts
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/interrupt-controller/irq.h>
+
+    rtc {
+        compatible = "samsung,exynos9810-s2mps18-rtc";
+        samsung,acpm = <&acpm 2>;
+        interrupt-parent = <&gpa0>;
+        interrupts = <1 IRQ_TYPE_LEVEL_LOW>;
+    };
