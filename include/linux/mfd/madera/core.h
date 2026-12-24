@@ -171,6 +171,9 @@ struct snd_soc_dapm_context;
  * @num_childbias:	number of child biases for each MICBIAS
  * @dapm:		pointer to codec driver DAPM context
  * @notifier:		notifier for signalling events to ASoC machine driver
+ * @hp_impedance_x100:	headphone load measured by accessory detect
+ * @hs_mic:		input wired to the headset microphone, 0 if none
+ * @hs_mic_muted:	keep that input muted while a headset button is down
  */
 struct madera {
 	struct regmap *regmap;
@@ -206,5 +209,15 @@ struct madera {
 	bool out_shorted[MADERA_MAX_HP_OUTPUT];
 
 	struct blocking_notifier_head notifier;
+
+	unsigned int hp_impedance_x100[1];
+	unsigned int hs_mic;
+	bool hs_mic_muted;
 };
+
+static inline int madera_call_notifiers(struct madera *madera,
+					unsigned long event, void *data)
+{
+	return blocking_notifier_call_chain(&madera->notifier, event, data);
+}
 #endif
