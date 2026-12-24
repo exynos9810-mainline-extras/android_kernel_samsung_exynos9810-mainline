@@ -1239,6 +1239,7 @@ int fimc_is_video_open(struct fimc_is_video_ctx *vctx,
 	vctx->vops.dqbuf	= fimc_is_video_dqbuf;
 	vctx->vops.done 	= fimc_is_video_buffer_done;
 	INIT_LIST_HEAD(&vctx->cache_flush_head);
+	spin_lock_init(&vctx->cache_flush_lock);
 
 	ret = fimc_is_queue_open(queue, buf_rdycount);
 	if (ret) {
@@ -1818,8 +1819,6 @@ int fimc_is_video_streamon(struct file *file,
 	}
 
 	vctx->state = BIT(FIMC_IS_VIDEO_START);
-
-	INIT_LIST_HEAD(&vctx->cache_flush_head);
 p_err:
 	return ret;
 }
@@ -1880,6 +1879,9 @@ int fimc_is_video_streamoff(struct file *file,
 		mverr("vb2_streamoff is fail(%d)", vctx, video, ret);
 		goto p_err;
 	}
+
+	/* The buffers may be freed next */
+	CALL_CACHE_BUFS_FINISH(vctx);
 
 	ret = frame_manager_flush(framemgr);
 	if (ret) {
@@ -2083,7 +2085,7 @@ int fimc_is_video_buffer_done(struct fimc_is_video_ctx *vctx,
 	if (!(v4l2_buf->flags & V4L2_BUF_FLAG_NO_CACHE_INVALIDATE) &&
 			(state == VB2_BUF_STATE_DONE)) {
 		set_bit(FIMC_IS_VBUF_CACHE_INVALIDATE, &vbuf->cache_state);
-		list_add_tail(&vbuf->cache_flush_list, &vctx->cache_flush_head);
+		fimc_is_cache_bufs_add(vctx, vbuf);
 	} else {
 		clear_bit(FIMC_IS_VBUF_CACHE_INVALIDATE, &vbuf->cache_state);
 	}
