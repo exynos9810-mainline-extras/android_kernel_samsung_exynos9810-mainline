@@ -806,6 +806,19 @@ p_err:
 	return ret;
 }
 
+/*
+ * The PDP takes its PD mode as the s_stream argument, and the v4l2 core skips a
+ * start on a subdev it still counts as streaming. Without this stop the PDP
+ * stays off after the first session and autofocus gets no phase data.
+ */
+static void sensor_module_stop_pdp(struct fimc_is_device_sensor_peri *sensor_peri)
+{
+	struct v4l2_subdev *pdp = sensor_peri->subdev_pdp;
+
+	if (pdp && pdp->s_stream_enabled)
+		v4l2_subdev_call(pdp, video, s_stream, 0);
+}
+
 int sensor_module_s_stream(struct v4l2_subdev *subdev, int enable)
 {
 	int ret = 0;
@@ -868,6 +881,7 @@ int sensor_module_s_stream(struct v4l2_subdev *subdev, int enable)
 				= sensor_peri->sensor_interface.otf_flag_3aa ? DIFF_OTF_DELAY : DIFF_M2M_DELAY;
 		}
 	} else {
+		sensor_module_stop_pdp(sensor_peri);
 		pdp_unregister(module);
 		fimc_is_sensor_deinit_sensor_thread(sensor_peri);
 	}
@@ -883,6 +897,7 @@ int sensor_module_s_stream(struct v4l2_subdev *subdev, int enable)
 err_peri_s_stream:
 err_pdp_s_stream:
 err_pdp_set_fmt:
+	sensor_module_stop_pdp(sensor_peri);
 	pdp_unregister(module);
 
 	return ret;

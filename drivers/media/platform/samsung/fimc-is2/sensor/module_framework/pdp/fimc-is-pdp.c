@@ -625,7 +625,8 @@ static int pdp_s_stream(struct v4l2_subdev *subdev, int pd_mode)
 	INIT_WORK(&pdp->wq_pdp_stat0, pdp_hw_g_pad_single_window_stat);
 #endif
 
-	enable = pdp_hw_enable(pdp->base_reg, pd_mode);
+	/* 0 stops the stream. It is also PD_MSPD, which no sensor here uses. */
+	enable = pdp_hw_enable(pdp->base_reg, pd_mode ? pd_mode : PD_NONE);
 
 	irq_state = pdp_hw_g_irq_state(pdp->base_reg, true);
 
