@@ -1725,13 +1725,16 @@ static int s5p_mfc_set_enc_params_hevc(struct s5p_mfc_ctx *ctx)
 	reg |= p_hevc->rc_frame_qp;
 	writel(reg, mfc_regs->e_rc_config);
 
-	/* frame rate */
+	/*
+	 * frame rate: as for the other codecs from S_PARM, else from the HEVC
+	 * control, whose default of 1 would give every frame a second's bits
+	 */
 	if (p->rc_frame) {
-		reg = 0;
-		reg &= ~(0xFFFF << 16);
-		reg |= ((p_hevc->rc_framerate) << 16);
-		reg &= ~(0xFFFF);
-		reg |= FRAME_DELTA_DEFAULT;
+		if (p->rc_framerate_num && p->rc_framerate_denom)
+			reg = (p->rc_framerate_num & 0xFFFF) << 16 |
+			      (p->rc_framerate_denom & 0xFFFF);
+		else
+			reg = p_hevc->rc_framerate << 16 | FRAME_DELTA_DEFAULT;
 		writel(reg, mfc_regs->e_rc_frame_rate);
 	}
 
