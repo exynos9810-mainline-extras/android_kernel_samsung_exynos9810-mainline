@@ -21,6 +21,7 @@
 #include <video/mipi_display.h>
 
 #include "exynos9810-star-panel.h"
+#include "exynos9810-star2-mdnie.h"
 #include "exynos9810-dsim-panel.h"
 
 /* DSIM0 is left running by the bootloader with the panel attached. */
@@ -46,6 +47,8 @@
 #define EXYNOS9810_DSIM_RX_ERROR_MASK		0x3f3f
 
 #define EXYNOS9810_STAR_DEFAULT_BRIGHTNESS	128
+/* the vendor's "adaptive" mode, which it applies from boot */
+#define EXYNOS9810_STAR_DEFAULT_COLOR_MODE	4
 #define EXYNOS9810_STAR_GREENFIX_FRAME_US	16700
 #define EXYNOS9810_STAR_GREENFIX_WAIT_US	126000
 
@@ -66,6 +69,7 @@ struct exynos9810_panel {
 	unsigned int panel_brightness;
 	bool panel_enabled;
 	bool panel_greenfix;
+	unsigned int color_mode;
 	/* Serializes DSIM command packets and the panel state. */
 	struct mutex lock;
 };
@@ -772,6 +776,137 @@ exynos9810_panel_write_panel_locked(struct exynos9810_panel *pan,
 	return disable_ret;
 }
 
+/* The colour engine sits in the panel and forgets with the panel's power */
+static int exynos9810_panel_write_color_mode_locked(struct exynos9810_panel *pan)
+{
+	static const struct {
+		u8 reg;
+		u8 len;
+	} blocks[] = {
+		{ 0xdf, EXYNOS9810_MDNIE_DF_LEN },
+		{ 0xde, EXYNOS9810_MDNIE_DE_LEN },
+		{ 0xdd, EXYNOS9810_MDNIE_DD_LEN },
+	};
+	const u8 *table = exynos9810_mdnie_ui[pan->color_mode];
+	u8 packet[1 + EXYNOS9810_MDNIE_DE_LEN];
+	int disable_ret;
+	int ret;
+	int i;
+
+	ret = exynos9810_panel_dsim_write(pan, exynos9810_panel_key2_enable,
+					  ARRAY_SIZE(exynos9810_panel_key2_enable));
+	if (ret)
+		return ret;
+
+	for (i = 0; !ret && i < ARRAY_SIZE(blocks); i++) {
+		packet[0] = blocks[i].reg;
+		memcpy(&packet[1], table, blocks[i].len);
+		table += blocks[i].len;
+		ret = exynos9810_panel_dsim_write(pan, packet,
+						  blocks[i].len + 1);
+	}
+
+	disable_ret = exynos9810_panel_dsim_write(pan,
+			exynos9810_panel_key2_disable,
+			ARRAY_SIZE(exynos9810_panel_key2_disable));
+	return ret ? ret : disable_ret;
+}
+
+/*
+ * The vendor kernel's /sys/class/mdnie/mdnie files, which userspace knows the
+ * colour modes by.
+ */
+static ssize_t mode_show(struct device *dev, struct device_attribute *attr,
+			 char *buf)
+{
+	struct exynos9810_panel *pan = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%u\n", pan->color_mode);
+}
+
+static ssize_t mode_store(struct device *dev, struct device_attribute *attr,
+			  const char *buf, size_t count)
+{
+	struct exynos9810_panel *pan = dev_get_drvdata(dev);
+	unsigned int mode;
+	int ret;
+
+	ret = kstrtouint(buf, 10, &mode);
+	if (ret)
+		return ret;
+	if (mode >= ARRAY_SIZE(exynos9810_mdnie_ui) ||
+	    !exynos9810_mdnie_ui[mode])
+		return -EINVAL;
+
+	mutex_lock(&pan->lock);
+	pan->color_mode = mode;
+	/* a panel that is off gets it when it comes back */
+	if (pan->panel_enabled)
+		ret = exynos9810_panel_write_color_mode_locked(pan);
+	mutex_unlock(&pan->lock);
+	return ret ? ret : count;
+}
+static DEVICE_ATTR_RW(mode);
+
+static ssize_t mode_max_show(struct device *dev, struct device_attribute *attr,
+			     char *buf)
+{
+	return sysfs_emit(buf, "%zu\n", ARRAY_SIZE(exynos9810_mdnie_ui));
+}
+static DEVICE_ATTR_RO(mode_max);
+
+/* the numbers below mode_max that have a table */
+static ssize_t mode_list_show(struct device *dev, struct device_attribute *attr,
+			      char *buf)
+{
+	unsigned int mode;
+	int len = 0;
+
+	for (mode = 0; mode < ARRAY_SIZE(exynos9810_mdnie_ui); mode++)
+		if (exynos9810_mdnie_ui[mode])
+			len += sysfs_emit_at(buf, len, "%u ", mode);
+	buf[len - 1] = '\n';
+	return len;
+}
+static DEVICE_ATTR_RO(mode_list);
+
+static struct attribute *exynos9810_mdnie_attrs[] = {
+	&dev_attr_mode.attr,
+	&dev_attr_mode_max.attr,
+	&dev_attr_mode_list.attr,
+	NULL
+};
+ATTRIBUTE_GROUPS(exynos9810_mdnie);
+
+static const struct class exynos9810_mdnie_class = {
+	.name = "mdnie",
+};
+
+static void exynos9810_mdnie_remove(void *data)
+{
+	device_unregister(data);
+	class_unregister(&exynos9810_mdnie_class);
+}
+
+static int exynos9810_mdnie_register(struct exynos9810_panel *pan)
+{
+	struct device *mdnie;
+	int ret;
+
+	ret = class_register(&exynos9810_mdnie_class);
+	if (ret)
+		return ret;
+
+	mdnie = device_create_with_groups(&exynos9810_mdnie_class, pan->dev, 0,
+					  pan, exynos9810_mdnie_groups, "mdnie");
+	if (IS_ERR(mdnie)) {
+		class_unregister(&exynos9810_mdnie_class);
+		return PTR_ERR(mdnie);
+	}
+
+	return devm_add_action_or_reset(pan->dev, exynos9810_mdnie_remove, mdnie);
+}
+
 static int
 exynos9810_panel_set_panel_locked(struct exynos9810_panel *pan,
 				   bool enabled)
@@ -792,6 +927,9 @@ exynos9810_panel_set_panel_locked(struct exynos9810_panel *pan,
 	ret = exynos9810_panel_write_panel_locked(pan, enabled);
 	if (ret)
 		return ret;
+
+	if (enabled && exynos9810_panel_write_color_mode_locked(pan))
+		dev_warn(pan->dev, "cannot set the colour mode\n");
 
 	if (enabled && pan->backlight && !brightness_restored)
 		ret = exynos9810_panel_write_brightness_locked(
@@ -863,6 +1001,7 @@ struct exynos9810_panel *exynos9810_panel_create(struct device *dev, void __iome
 	/* the bootloader leaves the panel showing its splash */
 	pan->panel_enabled = true;
 	pan->panel_brightness = EXYNOS9810_STAR_DEFAULT_BRIGHTNESS;
+	pan->color_mode = EXYNOS9810_STAR_DEFAULT_COLOR_MODE;
 	mutex_init(&pan->lock);
 
 	drm_panel_add(&pan->follow);
@@ -884,5 +1023,13 @@ struct exynos9810_panel *exynos9810_panel_create(struct device *dev, void __iome
 		dev_warn(dev, "calibrated panel backlight unavailable: %d\n", ret);
 	else
 		exynos9810_panel_run_boot_greenfix(pan);
+
+	mutex_lock(&pan->lock);
+	ret = exynos9810_panel_write_color_mode_locked(pan);
+	mutex_unlock(&pan->lock);
+	if (!ret)
+		ret = exynos9810_mdnie_register(pan);
+	if (ret)
+		dev_warn(dev, "colour modes unavailable: %d\n", ret);
 	return pan;
 }
