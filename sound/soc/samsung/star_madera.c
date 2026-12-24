@@ -8,6 +8,7 @@
 #include <linux/bitfield.h>
 #include <linux/device.h>
 #include <linux/mfd/madera/core.h>
+#include <linux/mfd/madera/registers.h>
 #include <linux/mfd/syscon.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -28,6 +29,9 @@
 #define STAR_NUM_BE		(STAR_NUM_UAIF + 1 + STAR_NUM_SIFS)
 #define STAR_NUM_LINKS		(STAR_NUM_FE + STAR_NUM_BE)
 #define STAR_NUM_ABOX_COMPONENTS	6
+
+/* MADERA_SAMPLE_RATE_1 code for 48 kHz */
+#define STAR_SYNC_RATE_48K	0x03
 
 #define STAR_PMU_DEBUG		0x0a00
 #define STAR_CLKOUT_DISABLE	BIT(0)
@@ -266,6 +270,42 @@ static const struct snd_soc_ops star_uaif0_ops = {
 	.shutdown = star_uaif0_shutdown,
 };
 
+/*
+ * The codec's inputs run in the SYSCLK domain. Its sample rate is only set by
+ * streams on an AIF clocked from SYSCLK (AIF3, used by calls) and is 8 kHz out
+ * of reset, which leaves every recording through AIF1 at telephone bandwidth.
+ */
+static int star_set_sync_rate(struct snd_soc_component *component)
+{
+	int ret;
+
+	ret = snd_soc_component_update_bits(component, MADERA_SAMPLE_RATE_1,
+					    MADERA_SAMPLE_RATE_1_MASK,
+					    STAR_SYNC_RATE_48K);
+
+	return ret < 0 ? ret : 0;
+}
+
+/* A call leaves its own rate behind; put the microphones back. */
+static void star_uaif2_shutdown(struct snd_pcm_substream *substream)
+{
+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
+	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
+	int ret;
+
+	if (snd_soc_dai_active(codec_dai))
+		return;
+
+	ret = star_set_sync_rate(codec_dai->component);
+	if (ret)
+		dev_warn(rtd->dev, "failed to restore the SYSCLK rate: %d\n",
+			 ret);
+}
+
+static const struct snd_soc_ops star_uaif2_ops = {
+	.shutdown = star_uaif2_shutdown,
+};
+
 static int star_uaif0_init(struct snd_soc_pcm_runtime *rtd)
 {
 	struct snd_soc_dai *codec_dai = snd_soc_rtd_to_codec(rtd, 0);
@@ -296,6 +336,11 @@ static int star_uaif0_init(struct snd_soc_pcm_runtime *rtd)
 			SND_SOC_CLOCK_IN);
 	if (ret)
 		return dev_err_probe(rtd->dev, ret, "failed to set DSPCLK\n");
+
+	ret = star_set_sync_rate(component);
+	if (ret)
+		return dev_err_probe(rtd->dev, ret,
+				     "failed to set the SYSCLK rate\n");
 
 	ret = snd_soc_component_set_sysclk(component, MADERA_CLK_OUTCLK,
 			MADERA_OUTCLK_ASYNCCLK, 0, SND_SOC_CLOCK_IN);
@@ -481,6 +526,7 @@ static int star_init_links(struct platform_device *pdev,
 
 	star_init_be(priv, index, "UAIF2", uaif[2], "UAIF2", codec,
 			"cs47l92-aif3", SND_SOC_DAIFMT_I2S, true, true);
+	priv->links[index].ops = &star_uaif2_ops;
 	priv->links[index++].init = star_uaif2_init;
 
 	star_init_be(priv, index, "UAIF3", uaif[3], "UAIF3", NULL,
