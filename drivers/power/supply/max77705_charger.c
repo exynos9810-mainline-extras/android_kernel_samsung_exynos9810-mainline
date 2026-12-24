@@ -439,10 +439,14 @@ static int max77705_get_battery_temp(int *temp)
  * it and feed the watchdog. Without a temperature the watchdog is left
  * alone, which makes the charger stop by itself.
  */
+/* CHG_CNFG_00: the OTG switch and boost bits */
+#define MAX77705_CHG_CNFG_00_OTG_BOOST	(BIT(1) | BIT(3))
+
 static void max77705_keepalive(struct max77705_charger_data *chg)
 {
 	bool enable;
 	int online, temp, ret;
+	unsigned int mode;
 
 	guard(mutex)(&chg->keepalive_lock);
 
@@ -461,6 +465,12 @@ static void max77705_keepalive(struct max77705_charger_data *chg)
 		chg->temp_blocked = false;
 
 	enable = !chg->inhibit_charge && !chg->temp_blocked;
+	/* as USB host the port controller has the boost drive the input pin */
+	ret = regmap_read(chg->regmap, MAX77705_CHG_REG_CNFG_00, &mode);
+	if (ret)
+		goto rearm;
+	if (mode & MAX77705_CHG_CNFG_00_OTG_BOOST)
+		enable = false;
 	ret = regmap_update_bits(chg->regmap, MAX77705_CHG_REG_CNFG_00,
 				 MAX77705_CHG_MASK, enable ? MAX77705_CHG_MASK : 0);
 	if (!ret && enable)
