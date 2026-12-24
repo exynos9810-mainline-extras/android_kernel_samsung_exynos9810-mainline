@@ -83,6 +83,50 @@
 	 *  x21        primary_entry() .. start_kernel()        FDT pointer passed at boot in x0
 	 */
 SYM_CODE_START(primary_entry)
+#ifdef CONFIG_STAR2LTE_RELOCATE_IMAGE
+	/*
+	 * Run from a fixed, 2 MiB-aligned copy of the image. MMU is off, so adrp
+	 * yields physical addresses. x0 (the FDT) stays untouched; x4-x18
+	 * are scratch.
+	 */
+	adrp	x4, _text			// where S-Boot put us
+	movz	x5, #0x8400, lsl #16		// 0x84000000
+	cmp	x4, x5
+	b.hs	3f				// already there (or above): nothing to do
+	adrp	x6, _edata
+	sub	x6, x6, x4
+	add	x6, x6, #0x1000			// bytes to copy, rounded up to a page
+	add	x10, x4, x6			// source end
+	cmp	x10, x5
+	b.hi	3f				// would overlap the destination: leave it
+	dsb	sy
+	mov	x8, x4
+	mov	x9, x5
+1:	ldp	x11, x12, [x8], #16
+	ldp	x13, x14, [x8], #16
+	ldp	x15, x16, [x8], #16
+	ldp	x17, x18, [x8], #16
+	stp	x11, x12, [x9], #16
+	stp	x13, x14, [x9], #16
+	stp	x15, x16, [x9], #16
+	stp	x17, x18, [x9], #16
+	cmp	x8, x10
+	b.lo	1b
+	dsb	sy
+	ic	iallu
+	dsb	sy
+	isb
+	adrp	x11, primary_entry
+	add	x11, x11, :lo12:primary_entry
+	sub	x11, x11, x4
+	add	x11, x11, x5
+	br	x11				// continue in the copy
+3:
+	/* S-Boot leaves values in x1-x3, which the boot protocol keeps zero. */
+	mov	x1, xzr
+	mov	x2, xzr
+	mov	x3, xzr
+#endif
 	bl	record_mmu_state
 	bl	preserve_boot_args
 
@@ -192,11 +236,10 @@ SYM_CODE_END(preserve_boot_args)
 	 * its location in the task stack. We reserve the entire pt_regs space
 	 * for consistency with user tasks and kthreads.
 	 */
-	.macro	init_cpu_task tsk, tmp1, tmp2
+	.macro	init_cpu_task_from_stack tsk, stack, tmp1, tmp2
 	msr	sp_el0, \tsk
 
-	ldr	\tmp1, [\tsk, #TSK_STACK]
-	add	sp, \tmp1, #THREAD_SIZE
+	add	sp, \stack, #THREAD_SIZE
 	sub	sp, sp, #PT_REGS_SIZE
 
 	stp	xzr, xzr, [sp, #S_STACKFRAME]
@@ -210,6 +253,11 @@ SYM_CODE_END(preserve_boot_args)
 	ldr	w\tmp2, [\tsk, #TSK_TI_CPU]
 	ldr	\tmp1, [\tmp1, \tmp2, lsl #3]
 	set_this_cpu_offset \tmp1
+	.endm
+
+	.macro	init_cpu_task tsk, tmp1, tmp2
+	ldr	\tmp1, [\tsk, #TSK_STACK]
+	init_cpu_task_from_stack \tsk, \tmp1, \tmp1, \tmp2
 	.endm
 
 /*
@@ -352,11 +400,36 @@ SYM_FUNC_END(secondary_holding_pen)
 	 * Secondary entry point that jumps straight into the kernel. Only to
 	 * be used where CPUs are brought online dynamically by the kernel.
 	 */
+
 SYM_FUNC_START(secondary_entry)
 	mov	x0, xzr
 	bl	init_kernel_el			// w0=cpu_boot_mode
 	b	secondary_startup
 SYM_FUNC_END(secondary_entry)
+
+#ifdef CONFIG_EXYNOS9810_MONGOOSE_CPUS
+/*
+ * Samsung's firmware enters CPUCL1 at EL1 on production Exynos9810
+ * devices. Preserve the direct EL1 setup used by the downstream entry,
+ * while retaining the generic EL2 initializer for alternate firmware.
+ */
+SYM_CODE_START(exynos9810_secondary_entry)
+	msr	spsel, #1
+	mrs	x0, CurrentEL
+	cmp	x0, #CurrentEL_EL2
+	b.eq	.Lexynos9810_m3_init_el2
+	mov_q	x0, INIT_SCTLR_EL1_MMU_OFF
+	msr	sctlr_el1, x0
+	mov	w0, #BOOT_CPU_MODE_EL1
+	isb
+	b	.Lexynos9810_m3_el_ready
+.Lexynos9810_m3_init_el2:
+	mov	x0, xzr
+	bl	init_kernel_el
+.Lexynos9810_m3_el_ready:
+	b	secondary_startup
+SYM_CODE_END(exynos9810_secondary_entry)
+#endif
 
 SYM_FUNC_START_LOCAL(secondary_startup)
 	/*
@@ -395,7 +468,12 @@ SYM_FUNC_START_LOCAL(__secondary_switched)
 	ldr	x2, [x0, #CPU_BOOT_TASK]
 	cbz	x2, __secondary_too_slow
 
+#ifdef CONFIG_EXYNOS9810_MONGOOSE_CPUS
+	ldr	x1, [x0, #CPU_BOOT_STACK]
+	init_cpu_task_from_stack x2, x1, x1, x3
+#else
 	init_cpu_task x2, x1, x3
+#endif
 
 #ifdef CONFIG_ARM64_PTR_AUTH
 	ptrauth_keys_init_cpu x2, x3, x4, x5

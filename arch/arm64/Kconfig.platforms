@@ -153,6 +153,13 @@ config ARCH_EXYNOS
 	help
 	  This enables support for ARMv8 based Samsung Exynos SoC family.
 
+config EXYNOS9810_MONGOOSE_CPUS
+	bool "Enable Exynos9810 Mongoose CPUs"
+	depends on ARCH_EXYNOS && EXYNOS_PMU
+	help
+	  Initialize the Exynos9810 CPU fabric and start the Mongoose cluster
+	  through PSCI using the secondary entry required by Samsung firmware.
+
 config ARCH_K3
 	bool "Texas Instruments Inc. K3 multicore SoC architecture"
 	select SOC_TI

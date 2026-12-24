@@ -13,13 +13,20 @@
 #include <linux/smp.h>
 #include <linux/delay.h>
 #include <linux/psci.h>
-#include <linux/mm.h>
+#include <linux/soc/samsung/exynos-pmu.h>
 
 #include <uapi/linux/psci.h>
 
 #include <asm/cpu_ops.h>
 #include <asm/errno.h>
+#include <asm/memory.h>
 #include <asm/smp_plat.h>
+
+static bool cpu_psci_is_exynos9810_mongoose(unsigned int cpu)
+{
+	return of_machine_is_compatible("samsung,exynos9810") &&
+	       MPIDR_AFFINITY_LEVEL(cpu_logical_map(cpu), 1) == 1;
+}
 
 static int __init cpu_psci_cpu_init(unsigned int cpu)
 {
@@ -28,6 +35,14 @@ static int __init cpu_psci_cpu_init(unsigned int cpu)
 
 static int __init cpu_psci_cpu_prepare(unsigned int cpu)
 {
+	if (cpu_psci_is_exynos9810_mongoose(cpu)) {
+		if (!IS_ENABLED(CONFIG_EXYNOS9810_MONGOOSE_CPUS))
+			return -EOPNOTSUPP;
+
+		if (!exynos9810_cpu_power_ready(cpu))
+			return -EAGAIN;
+	}
+
 	if (!psci_ops.cpu_on) {
 		pr_err("no cpu_on method, not booting CPU%d\n", cpu);
 		return -ENODEV;
@@ -39,7 +54,14 @@ static int __init cpu_psci_cpu_prepare(unsigned int cpu)
 static int cpu_psci_cpu_boot(unsigned int cpu)
 {
 	phys_addr_t pa_secondary_entry = __pa_symbol(secondary_entry);
-	int err = psci_ops.cpu_on(cpu_logical_map(cpu), pa_secondary_entry);
+	int err;
+
+#ifdef CONFIG_EXYNOS9810_MONGOOSE_CPUS
+	if (cpu_psci_is_exynos9810_mongoose(cpu))
+		pa_secondary_entry = __pa_symbol(exynos9810_secondary_entry);
+#endif
+
+	err = psci_ops.cpu_on(cpu_logical_map(cpu), pa_secondary_entry);
 	if (err && err != -EPERM)
 		pr_err("failed to boot CPU%d (%d)\n", cpu, err);
 
@@ -82,8 +104,15 @@ static int cpu_psci_cpu_kill(unsigned int cpu)
 	int err;
 	unsigned long start, end;
 
-	if (!psci_ops.affinity_info)
+	/*
+	 * PSCI 0.1, as on Exynos 9810, cannot tell when a core is off. Ask the
+	 * PMU about the Mongoose cores, which get switched off at run time.
+	 */
+	if (!psci_ops.affinity_info) {
+		if (cpu_psci_is_exynos9810_mongoose(cpu))
+			return exynos9810_cpu_wait_off(cpu);
 		return 0;
+	}
 	/*
 	 * cpu_kill could race with cpu_die and we can
 	 * potentially end up declaring this cpu undead

@@ -9,6 +9,8 @@
 #ifndef __LINUX_SOC_EXYNOS_PMU_H
 #define __LINUX_SOC_EXYNOS_PMU_H
 
+#include <linux/types.h>
+
 struct regmap;
 struct device_node;
 
@@ -34,6 +36,27 @@ static inline struct regmap *exynos_get_pmu_regmap_by_phandle(struct device_node
 							      const char *propname)
 {
 	return ERR_PTR(-ENODEV);
+}
+#endif
+
+#ifdef CONFIG_EXYNOS9810_MONGOOSE_CPUS
+int exynos9810_cpu_system_init(void);
+bool exynos9810_cpu_power_ready(unsigned int cpu);
+int exynos9810_cpu_wait_off(unsigned int cpu);
+#else
+static inline int exynos9810_cpu_system_init(void)
+{
+	return 0;
+}
+
+static inline bool exynos9810_cpu_power_ready(unsigned int cpu)
+{
+	return true;
+}
+
+static inline int exynos9810_cpu_wait_off(unsigned int cpu)
+{
+	return 0;
 }
 #endif
 
