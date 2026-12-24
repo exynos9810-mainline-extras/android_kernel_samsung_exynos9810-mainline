@@ -1,0 +1,1775 @@
+// SPDX-License-Identifier: GPL-2.0 OR BSD-3-Clause
+/*
+ * Samsung Galaxy S9+ (star2lte/SM-G965F) device tree source
+ *
+ * Derived from exynos9810-starlte.dts. The S9+ has the same SoC, panel size
+ * (1440x2960) and key layout as the S9, but 6 GiB of RAM and a different set
+ * of firmware carveouts.
+ */
+
+/dts-v1/;
+#include "exynos9810.dtsi"
+#include "exynos9810-abox.dtsi"
+#include <dt-bindings/leds/common.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include "exynos9810-star2lte-regulators.dtsi"
+#include "exynos9810-star2lte-camera.dtsi"
+
+/ {
+	model = "Samsung Galaxy S9+ (SM-G965F)";
+	compatible = "samsung,star2lte", "samsung,exynos9810";
+	chassis-type = "handset";
+
+	/*
+	 * Read by the Samsung bootloader (via the DTBH table that
+	 * scripts/samsung_bootimg.py builds) to select this DTB. The revision
+	 * range covers every board revision of this device.
+	 */
+	model_info-chip = <9810>;
+	model_info-platform = "android";
+	model_info-subtype = "samsung";
+	model_info-hw_rev = <26>;
+	model_info-hw_rev_end = <255>;
+
+	/*
+	 * Userspace addresses I2C devices by bus number, so keep the numbers
+	 * independent of the order in which the controllers probe.
+	 */
+	aliases {
+		i2c0 = &hsi2c_peric1_11;
+		i2c1 = &hsi2c_peric1_10;
+		i2c2 = &hsi2c_peric1_7;
+		i2c3 = &hsi2c_peric1_8;
+		i2c4 = &hsi2c_peric0_3;
+		i2c5 = &hsi2c_cmgp40;
+		i2c6 = &hsi2c_cam_iris;
+	};
+
+	ufs_vcc: regulator-ufs-vcc {
+		compatible = "regulator-fixed";
+		regulator-name = "ufs-vcc";
+		gpio = <&gpd0 2 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+	};
+
+	fp_vdd: regulator-fingerprint {
+		compatible = "regulator-fixed";
+		regulator-name = "fingerprint-vdd";
+		gpio = <&gpm43 0 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	adc_vdd: regulator-adc {
+		compatible = "regulator-fixed";
+		regulator-name = "vdd_adc";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+	};
+
+	/* thermistor next to the application processor */
+	ap_thermistor: thermistor-ap {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&adc 0>;
+		io-channel-names = "sensor-channel";
+		temperature-lookup-table =
+			<(-20000) 1616>,
+			<(-15000) 1570>,
+			<(-10000) 1519>,
+			<(-5000) 1451>,
+			<0 1378>,
+			<5000 1288>,
+			<10000 1192>,
+			<15000 1092>,
+			<20000 1010>,
+			<25000 892>,
+			<30000 787>,
+			<35000 705>,
+			<40000 608>,
+			<45000 531>,
+			<50000 459>,
+			<55000 392>,
+			<60000 341>,
+			<65000 290>,
+			<70000 246>,
+			<75000 211>,
+			<80000 179>,
+			<85000 147>,
+			<90000 120>;
+	};
+
+	thermal-zones {
+		skin-thermal {
+			polling-delay-passive = <1000>;
+			polling-delay = <5000>;
+			thermal-sensors = <&ap_thermistor>;
+
+			trips {
+				skin-hot {
+					temperature = <80000>;
+					hysteresis = <2000>;
+					type = "hot";
+				};
+			};
+		};
+	};
+
+	motor_vdd: regulator-motor {
+		compatible = "regulator-fixed";
+		regulator-name = "motor-vdd";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpg1 7 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		pinctrl-names = "default";
+		pinctrl-0 = <&motor_boost_en>;
+	};
+
+	/*
+	 * Egis ET510 on the PERIC0 USI00 SPI port. The port, its USI mode
+	 * register and its pins belong to the secure world (touching the mode
+	 * register raises an SError), so the sensor is not an SPI child and the
+	 * USI wrapper is not described.
+	 */
+	fingerprint {
+		compatible = "egistec,et510";
+		interrupts-extended = <&gpa1 3 IRQ_TYPE_EDGE_RISING>;
+		reset-gpios = <&bt_ioexpander 6 GPIO_ACTIVE_LOW>;
+		vdd-supply = <&fp_vdd>;
+		clocks = <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_USI00_USI_IPCLKPORT_PCLK>,
+			 <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_USI00_USI_IPCLKPORT_IPCLK>;
+		clock-names = "pclk", "spi";
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&fp_irq>;
+		pinctrl-1 = <&fp_irq_sleep>;
+	};
+
+	vpcie3v3: regulator-wlan {
+		compatible = "regulator-fixed";
+		regulator-name = "wlan-reg-on";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpg0 5 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <200000>;
+		pinctrl-0 = <&wlan_reg_on>;
+		pinctrl-names = "default";
+	};
+
+
+	wlan {
+		compatible = "samsung,brcm-wlan";
+		host-wake-gpios = <&gpa0 7 GPIO_ACTIVE_HIGH>;
+		pinctrl-0 = <&wlan_host_wake>;
+		pinctrl-names = "default";
+	};
+
+	bluetooth {
+		compatible = "rfkill-gpio";
+		label = "BCM4361 Bluetooth";
+		radio-type = "bluetooth";
+		shutdown-gpios = <&bt_ioexpander 7 GPIO_ACTIVE_HIGH>;
+		/*
+		 * BT_WAKE, not a reset: rfkill-gpio drives it together with
+		 * BT_REG_ON, which keeps the chip awake while the radio is on.
+		 */
+		reset-gpios = <&gpg2 0 GPIO_ACTIVE_HIGH>;
+		pinctrl-0 = <&bt_wake>;
+		pinctrl-names = "default";
+		default-blocked;
+	};
+
+	/* the iris sensor's buffers live in the TZASC-protected camera carve-out */
+	secure-camera-heap {
+		compatible = "samsung,exynos9810-secure-camera-heap";
+		memory-region = <&secure_camera>;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+		/* S-Boot rewrites this and appends its own arguments (see the live /proc/cmdline) */
+		bootargs = "ignore_loglevel clk_ignore_unused";
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+
+		/*
+		 * Bootloader framebuffer: s3cfb.bootloaderfb=0xcc000000 on the
+		 * live command line; the panel is 1440x2960, stride 5760 on the
+		 * running device. The pixel format is assumed.
+		 */
+		framebuffer@cc000000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0xcc000000 (1440 * 2960 * 4)>;
+			width = <1440>;
+			height = <2960>;
+			stride = <(1440 * 4)>;
+			format = "a8r8g8b8";
+		};
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		pinctrl-0 = <&key_power &key_voldown &key_volup &key_wink>;
+		pinctrl-names = "default";
+
+		power-key {
+			label = "Power";
+			linux,code = <KEY_POWER>;
+			gpios = <&gpa2 4 GPIO_ACTIVE_LOW>;
+			wakeup-source;
+		};
+
+		voldown-key {
+			label = "Volume Down";
+			linux,code = <KEY_VOLUMEDOWN>;
+			gpios = <&gpa0 4 GPIO_ACTIVE_LOW>;
+		};
+
+		volup-key {
+			label = "Volume Up";
+			linux,code = <KEY_VOLUMEUP>;
+			gpios = <&gpa0 3 GPIO_ACTIVE_LOW>;
+		};
+
+		/* In stock firmware used for assistant. Map it as a camera button for now */
+		wink-key {
+			label = "Camera";
+			linux,code = <KEY_CAMERA>;
+			gpios = <&gpa0 6 GPIO_ACTIVE_LOW>;
+		};
+	};
+
+	/*
+	 * No memory node on purpose: S-Boot inserts the memory nodes itself
+	 * (the stock tree has none and the live tree has five). Verified on
+	 * a running device (6 GiB, 6063 MiB total):
+	 *   0x080000000 - 0x0bc7fffff  (0x3c800000)
+	 *   0x0c0000000 - 0x0dfffffff  (0x20000000)
+	 *   0x0e1900000 - 0x0ff7fffff  (0x1e700000)
+	 *   0x880000000 - 0x8ffffffff  (0x80000000)
+	 *   0x900000000 - 0x97fffffff  (0x80000000)
+	 * Add them here only if the bootloader turns out not to.
+	 */
+
+	/*
+	 * Regions owned by firmware or the bootloader that the 4.9 kernel
+	 * reserves, from the live device tree, the live command line
+	 * (/proc/cmdline) and memblock. They must never reach the page
+	 * allocator. rkp and tima are 'status = "disabled"' in the live tree on
+	 * an unlocked device (RKP off), but are firmware-owned with a locked one.
+	 */
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+
+		framebuffer@cc000000 {
+			reg = <0x0 0xcc000000 (1440 * 2960 * 4)>;
+			no-map;
+		};
+
+		/* first 8 KiB of DRAM: sec_debug_magic and kaslr_region (cmdline kaslr_region=) */
+		sec-debug-magic@80000000 {
+			reg = <0x0 0x80000000 0x1000>;
+			no-map;
+		};
+
+		kaslr-region@80001000 {
+			reg = <0x0 0x80001000 0x1000>;
+			no-map;
+		};
+
+		/* sec_debug log buffers named on the live command line */
+		sec-avc-log@91202000 {
+			reg = <0x0 0x91202000 0x40000>;
+			no-map;
+		};
+
+		sec-tsp-log@91244000 {
+			reg = <0x0 0x91244000 0x40000>;
+			no-map;
+		};
+
+		/* sec_disp_log=0x100000@0x91286000, split around zswap-debug */
+		sec-disp-log@91286000 {
+			reg = <0x0 0x91286000 0x7a000>;
+			no-map;
+		};
+
+		zswap-debug@91300000 {
+			reg = <0x0 0x91300000 0x1000>;
+			no-map;
+		};
+
+		sec-disp-log-2@91301000 {
+			reg = <0x0 0x91301000 0x85000>;
+			no-map;
+		};
+
+		sec-summary-log@91388000 {
+			reg = <0x0 0x91388000 0x300000>;
+			no-map;
+		};
+
+		sec-debug-base@9168a000 {
+			reg = <0x0 0x9168a000 0x100000>;
+			no-map;
+		};
+
+		auto-summary-log@9178c000 {
+			reg = <0x0 0x9178c000 0x10000>;
+			no-map;
+		};
+
+		/* Reserved by the 4.9 kernel at a fixed address; owner not identified */
+		unknown@a0000000 {
+			reg = <0x0 0xa0000000 0x32000>;
+			no-map;
+		};
+
+		/* Samsung RKP / TIMA hypervisor regions */
+		rkp@af800000 {
+			reg = <0x0 0xaf800000 0x2000000>;
+			no-map;
+		};
+
+		tima@b8000000 {
+			reg = <0x0 0xb8000000 0x200000>;
+			no-map;
+		};
+
+		seclog@c0000000 {
+			reg = <0x0 0xc0000000 0x80000>;
+			no-map;
+		};
+
+		secure_camera: secure-camera@e1900000 {
+			reg = <0x0 0xe1900000 0x1e00000>;
+			no-map;
+		};
+
+		/* Modem (CP) and its RAM log; abox is the audio DSP */
+		modem_if: modem-if@f0000000 {
+			reg = <0x0 0xf0000000 0x9200000>;
+			no-map;
+		};
+
+		cp_ram_logging: cp-ram-logging@f9200000 {
+			reg = <0x0 0xf9200000 0x2000000>;
+			no-map;
+		};
+
+		abox_rmem: abox@fb200000 {
+			compatible = "exynos,abox_rmem";
+			reg = <0x0 0xfb200000 0x2800000>;
+			no-map;
+		};
+
+		/*
+		 * Samsung debug snapshot (ess_setup=0xfda00000, 0x1c08000 long).
+		 * S-Boot treats it as surviving a reset. Its log_kernel slot
+		 * (0xfda10000, 2 MiB) is the text ring that S-Boot and the 4.9
+		 * kernel log into and that 4.9 shows as /proc/last_kmsg.
+		 * drivers/soc/samsung/exynos9810-seclog.c writes the 7.3 log
+		 * into it (replaces the earlier ramoops experiment, which would
+		 * overwrite the same memory).
+		 */
+		exynos-ss-header@fda00000 {
+			reg = <0x0 0xfda00000 0x10000>;
+			no-map;
+		};
+
+		exynos-ss-log-kernel@fda10000 {
+			reg = <0x0 0xfda10000 0x200000>;
+			no-map;
+		};
+
+		exynos-ss-rest@fdc10000 {
+			reg = <0x0 0xfdc10000 0x19f8000>;
+			no-map;
+		};
+	};
+
+	/* layout of the modem region: see exynos9810-shmem.c */
+	shmem: shared-memory {
+		compatible = "samsung,exynos9810-shmem";
+		memory-region = <&modem_if>, <&cp_ram_logging>;
+		samsung,cp-size = <126877696>;
+		samsung,vss-size = <7340032>;
+		samsung,ipc-offset = <134217728>;
+		samsung,ipc-size = <5242880>;
+		samsung,zmb-offset = <139460608>;
+		samsung,zmb-size = <11534336>;
+		samsung,vparam-size = <2097152>;
+	};
+
+	modem: modem-if {
+		compatible = "sec_modem,modem_pdata";
+		interrupts = <GIC_SPI 74 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 440 IRQ_TYPE_LEVEL_HIGH>;
+		mif,name = "ss360ap";
+		mif,modem_net = <0>;
+		mif,modem_type = <10>;
+		mif,use_handover = <0>;
+		mif,ipc_version = <50>;
+		mif,link_types = <512>;
+		mif,link_name = "shmem";
+		mif,link_attrs = <1993>;
+		mif,num_iodevs = <21>;
+		mif,buff_offset = <5242880>;
+		mif,buff_size = <9437184>;
+		mbx_ap2cp_msg = <0>;
+		mbx_cp2ap_msg = <1>;
+		mbx_ap2cp_united_status = <2>;
+		mbx_cp2ap_united_status = <3>;
+		mbx_ap2cp_mif_value = <4>;
+		mbx_ap2cp_kerneltime = <9>;
+		mif,int_ap2cp_msg = <0>;
+		mif,int_ap2cp_wakeup = <1>;
+		mif,int_ap2cp_status = <2>;
+		mif,int_ap2cp_active = <3>;
+		mif,int_ap2cp_smapper = <4>;
+		mif,irq_cp2ap_msg = <0>;
+		mif,irq_cp2ap_status = <2>;
+		mif,irq_cp2ap_active = <3>;
+		mif,irq_cp2ap_smapper = <4>;
+		mif,irq_cp2ap_wakelock = <8>;
+		mif,irq_cp2ap_ratmode = <9>;
+		mbx_cp2ap_dvfsreq_cpu = <5>;
+		mbx_cp2ap_dvfsreq_mif = <6>;
+		mbx_cp2ap_dvfsreq_int = <7>;
+		mif,irq_cp2ap_perf_req_cpu = <5>;
+		mif,irq_cp2ap_perf_req_mif = <6>;
+		mif,irq_cp2ap_perf_req_int = <7>;
+		sbi_cp_rat_mode_mask = <63>;
+		sbi_cp_rat_mode_pos = <26>;
+		sbi_cp_evs_mode_mask = <1>;
+		sbi_cp_evs_mode_pos = <7>;
+		sbi_cp_wakelock_mask = <1>;
+		sbi_cp_wakelock_pos = <6>;
+		sbi_lte_active_mask = <1>;
+		sbi_lte_active_pos = <5>;
+		sbi_cp_status_mask = <15>;
+		sbi_cp_status_pos = <1>;
+		sbi_cp_smapper_mask = <1>;
+		sbi_cp_smapper_pos = <4>;
+		sbi_cp2ap_wakelock_mask = <1>;
+		sbi_cp2ap_wakelock_pos = <6>;
+		sbi_pda_active_mask = <1>;
+		sbi_pda_active_pos = <5>;
+		sbi_ap_status_mask = <15>;
+		sbi_ap_status_pos = <1>;
+		sbi_ap2cp_wakelock_mask = <1>;
+		sbi_ap2cp_wakelock_pos = <0>;
+		sbi_crash_type_mask = <15>;
+		sbi_crash_type_pos = <23>;
+		sbi_device_type_mask = <31>;
+		sbi_device_type_pos = <18>;
+		sbi_ext_backtrace_mask = <1>;
+		sbi_ext_backtrace_pos = <17>;
+		sbi_ds_det_mask = <3>;
+		sbi_ds_det_pos = <14>;
+		sbi_sys_rev_mask = <255>;
+		sbi_sys_rev_pos = <6>;
+		sbi_lockval_cp2ap_dvfsreq_endian_mask = <1>;
+		sbi_lockval_cp2ap_dvfsreq_endian_pos = <31>;
+		sbi_lockval_cp2ap_dvfsreq_index_mask = <32767>;
+		sbi_lockval_cp2ap_dvfsreq_index_pos = <0>;
+		sbi_ap2cp_kerneltime_sec_mask = <4095>;
+		sbi_ap2cp_kerneltime_sec_pos = <20>;
+		sbi_ap2cp_kerneltime_usec_mask = <1048575>;
+		sbi_ap2cp_kerneltime_usec_pos = <0>;
+		/* board revision straps, least significant bit first */
+		gpios = <&gpg3 3 GPIO_ACTIVE_HIGH>,
+			<&gpg3 2 GPIO_ACTIVE_HIGH>,
+			<&gpg3 1 GPIO_ACTIVE_HIGH>,
+			<&gpg3 0 GPIO_ACTIVE_HIGH>,
+			<&gpg1 5 GPIO_ACTIVE_HIGH>,
+			<&gpg1 4 GPIO_ACTIVE_HIGH>,
+			<&gpg1 3 GPIO_ACTIVE_HIGH>,
+			<&gpg1 2 GPIO_ACTIVE_HIGH>;
+
+		iodevs {
+
+			io_device_0 {
+				iod,name = "umts_cass";
+				iod,id = <35>;
+				iod,format = <1>;
+				iod,io_type = <0>;
+				iod,links = <512>;
+				iod,attrs = <130>;
+				iod,max_tx_size = <2048>;
+				iod,ul_num_buffers = <16>;
+				iod,ul_buffer_size = <2048>;
+				iod,dl_num_buffers = <16>;
+				iod,dl_buffer_size = <2048>;
+			};
+
+			io_device_1 {
+				iod,name = "umts_ipc0";
+				iod,id = <235>;
+				iod,format = <0>;
+				iod,io_type = <0>;
+				iod,links = <512>;
+				iod,attrs = <130>;
+				iod,app = "RIL";
+				iod,ul_num_buffers = <16>;
+				iod,ul_buffer_size = <4096>;
+				iod,dl_num_buffers = <32>;
+				iod,dl_buffer_size = <4096>;
+			};
+
+			io_device_2 {
+				iod,name = "umts_ipc1";
+				iod,id = <236>;
+				iod,format = <0>;
+				iod,io_type = <0>;
+				iod,links = <512>;
+				iod,attrs = <130>;
+				iod,app = "RIL";
+				iod,ul_num_buffers = <16>;
+				iod,ul_buffer_size = <4096>;
+				iod,dl_num_buffers = <32>;
+				iod,dl_buffer_size = <4096>;
+			};
+
+			io_device_3 {
+				iod,name = "umts_rfs0";
+				iod,id = <245>;
+				iod,format = <2>;
+				iod,io_type = <0>;
+				iod,links = <512>;
+				iod,attrs = <130>;
+				iod,app = "RFS";
+				iod,ul_num_buffers = <16>;
+				iod,ul_buffer_size = <2048>;
+				iod,dl_num_buffers = <512>;
+				iod,dl_buffer_size = <2048>;
+			};
+
+			io_device_4 {
+				iod,name = "umts_csd";
+				iod,id = <1>;
+				iod,format = <1>;
+				iod,io_type = <0>;
+				iod,links = <512>;
+				iod,attrs = <130>;
+				iod,app = "CSVT";
+				iod,ul_num_buffers = <32>;
+				iod,ul_buffer_size = <2048>;
+				iod,dl_num_buffers = <64>;
+				iod,dl_buffer_size = <2048>;
+			};
+
+			io_device_5 {
+				iod,name = "umts_router";
+				iod,id = <25>;
+				iod,format = <1>;
+				iod,io_type = <0>;
+				iod,links = <512>;
+				iod,attrs = <130>;
+				iod,app = "Data Router";
+				iod,ul_num_buffers = <16>;
+				iod,ul_buffer_size = <2048>;
+				iod,dl_num_buffers = <16>;
+				iod,dl_buffer_size = <2048>;
+			};
+
+			io_device_6 {
+				iod,name = "umts_dm0";
+				iod,id = <28>;
+				iod,format = <1>;
+				iod,io_type = <0>;
+				iod,links = <512>;
+				iod,attrs = <130>;
+				iod,app = "DIAG";
+				iod,ul_num_buffers = <16>;
+				iod,ul_buffer_size = <2048>;
+				iod,dl_num_buffers = <128>;
+				iod,dl_buffer_size = <2048>;
+			};
+
+			io_device_7 {
+				iod,name = "rmnet0";
+				iod,id = <10>;
+				iod,format = <1>;
+				iod,io_type = <1>;
+				iod,links = <512>;
+				iod,attrs = <384>;
+				iod,app = "NET";
+				iod,ul_num_buffers = <0>;
+				iod,ul_buffer_size = <2048>;
+				iod,dl_num_buffers = <0>;
+				iod,dl_buffer_size = <2048>;
+			};
+
+			io_device_8 {
+				iod,name = "rmnet1";
+				iod,id = <11>;
+				iod,format = <1>;
+				iod,io_type = <1>;
+				iod,links = <512>;
+				iod,attrs = <384>;
+				iod,app = "NET";
+				iod,ul_num_buffers = <0>;
+				iod,ul_buffer_size = <2048>;
+				iod,dl_num_buffers = <0>;
+				iod,dl_buffer_size = <2048>;
+			};
+
+			io_device_9 {
+				iod,name = "rmnet2";
+				iod,id = <12>;
+				iod,format = <1>;
+				iod,io_type = <1>;
+				iod,links = <512>;
+				iod,attrs = <384>;
+				iod,app = "NET";
+				iod,ul_num_buffers = <0>;
+				iod,ul_buffer_size = <2048>;
+				iod,dl_num_buffers = <0>;
+				iod,dl_buffer_size = <2048>;
+			};
+
+			io_device_10 {
+				iod,name = "rmnet3";
+				iod,id = <13>;
+				iod,format = <1>;
+				iod,io_type = <1>;
+				iod,links = <512>;
+				iod,attrs = <384>;
+				iod,app = "NET";
+				iod,ul_num_buffers = <0>;
+				iod,ul_buffer_size = <2048>;
+				iod,dl_num_buffers = <0>;
+				iod,dl_buffer_size = <2048>;
+			};
+
+			io_device_11 {
+				iod,name = "rmnet4";
+				iod,id = <14>;
+				iod,format = <1>;
+				iod,io_type = <1>;
+				iod,links = <512>;
+				iod,attrs = <384>;
+				iod,ul_num_buffers = <0>;
+				iod,ul_buffer_size = <2048>;
+				iod,dl_num_buffers = <0>;
+				iod,dl_buffer_size = <2048>;
+			};
+
+			io_device_12 {
+				iod,name = "rmnet5";
+				iod,id = <15>;
+				iod,format = <1>;
+				iod,io_type = <1>;
+				iod,links = <512>;
+				iod,attrs = <384>;
+				iod,ul_num_buffers = <0>;
+				iod,ul_buffer_size = <2048>;
+				iod,dl_num_buffers = <0>;
+				iod,dl_buffer_size = <2048>;
+			};
+
+			io_device_13 {
+				iod,name = "rmnet6";
+				iod,id = <16>;
+				iod,format = <1>;
+				iod,io_type = <1>;
+				iod,links = <512>;
+				iod,attrs = <384>;
+				iod,ul_num_buffers = <0>;
+				iod,ul_buffer_size = <2048>;
+				iod,dl_num_buffers = <0>;
+				iod,dl_buffer_size = <2048>;
+			};
+
+			io_device_14 {
+				iod,name = "rmnet7";
+				iod,id = <17>;
+				iod,format = <1>;
+				iod,io_type = <1>;
+				iod,links = <512>;
+				iod,attrs = <384>;
+				iod,ul_num_buffers = <0>;
+				iod,ul_buffer_size = <2048>;
+				iod,dl_num_buffers = <0>;
+				iod,dl_buffer_size = <2048>;
+			};
+
+			io_device_15 {
+				iod,name = "multipdp_hiprio";
+				iod,id = <0>;
+				iod,format = <3>;
+				iod,io_type = <2>;
+				iod,links = <512>;
+				iod,attrs = <384>;
+				iod,app = "RIL";
+				iod,ul_num_buffers = <256>;
+				iod,ul_buffer_size = <2048>;
+				iod,dl_num_buffers = <256>;
+				iod,dl_buffer_size = <2048>;
+			};
+
+			io_device_16 {
+				iod,name = "multipdp";
+				iod,id = <0>;
+				iod,format = <3>;
+				iod,io_type = <2>;
+				iod,links = <512>;
+				iod,attrs = <12672>;
+				iod,app = "RIL";
+				iod,ul_num_buffers = <512>;
+				iod,ul_buffer_size = <2048>;
+				iod,dl_num_buffers = <2048>;
+				iod,dl_buffer_size = <8>;
+			};
+
+			io_device_17 {
+				iod,name = "umts_boot0";
+				iod,id = <215>;
+				iod,format = <4>;
+				iod,io_type = <0>;
+				iod,links = <512>;
+				iod,attrs = <2>;
+				iod,app = "CBD";
+			};
+
+			io_device_18 {
+				iod,name = "umts_ramdump0";
+				iod,id = <225>;
+				iod,format = <5>;
+				iod,io_type = <0>;
+				iod,links = <512>;
+				iod,attrs = <514>;
+				iod,app = "CBD";
+			};
+
+			io_device_19 {
+				iod,name = "smd4";
+				iod,id = <33>;
+				iod,format = <1>;
+				iod,io_type = <0>;
+				iod,links = <512>;
+				iod,attrs = <2178>;
+				iod,ul_num_buffers = <16>;
+				iod,ul_buffer_size = <2048>;
+				iod,dl_num_buffers = <128>;
+				iod,dl_buffer_size = <2048>;
+				iod,option_region = "kor_skt";
+			};
+
+			io_device_20 {
+				iod,name = "umts_ciq0";
+				iod,id = <26>;
+				iod,format = <1>;
+				iod,io_type = <0>;
+				iod,links = <512>;
+				iod,attrs = <2178>;
+				iod,ul_num_buffers = <16>;
+				iod,ul_buffer_size = <2048>;
+				iod,dl_num_buffers = <128>;
+				iod,dl_buffer_size = <2048>;
+				iod,option_region = "usa_att";
+			};
+		};
+	};
+
+	/*
+	 * Accelerometer, gyroscope, magnetometer, barometer, light and proximity
+	 * sensors, read out by the sensor hub in the GNSS receiver. The values
+	 * are the ones of Samsung's device tree.
+	 */
+	sensorhub {
+		compatible = "samsung,bcm477x-sensorhub";
+		pinctrl-names = "default";
+		pinctrl-0 = <&ssp_batch_wake &ssp_shub_int>;
+
+		ssp-batch-wake-irq = <&gpa0 5 GPIO_ACTIVE_HIGH>;
+		ssp-shub-int = <&gpa4 0 GPIO_ACTIVE_HIGH>;
+		ssp-vdd-mcu-1p8 = "vdd_mcu_1p8";
+		ssp-ap-rev = <1>;
+		ssp-acc-position = <7>;
+		ssp-mag-position = <5>;
+		ssp-mag-type = <1>;
+		ssp-glass-type = <0>;
+		ssp-mag-array = [c6 52 7a d0 93 80 ff 29 d1
+				 37 e9 30 68 1e ff aa ff bd
+				 02 fc bd fc 7c b1 0a 97 94];
+		ssp-thermi-up = /bits/ 16 <0x0bc2 0x0ba5 0x0b79 0x0b53 0x0b18 0x0ad3 0x0a7a 0x0a16
+				0x09a6 0x092c 0x089b 0x0805 0x0775 0x06cc 0x062f 0x058c
+				0x04fd 0x0469 0x03eb 0x0386 0x0324 0x02a6 0x0259>;
+		ssp-thermi-sub = /bits/ 16 <0x0bc4 0x0ba6 0x0b7e 0x0b56 0x0b18 0x0ad0 0x0a78 0x0a14
+				0x09a3 0x0928 0x0895 0x07fd 0x0771 0x06cc 0x062e 0x058d
+				0x04fe 0x046a 0x03ec 0x0385 0x0323 0x02a0 0x0264>;
+	};
+};
+
+&oscclk {
+	clock-frequency = <26000000>;
+};
+
+&pinctrl_alive {
+	ssp_batch_wake: ssp-batch-wake-pins {
+		samsung,pins = "gpa0-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+
+	ssp_shub_int: ssp-shub-int-pins {
+		samsung,pins = "gpa4-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+	};
+
+	key_power: key-power-pins {
+		samsung,pins = "gpa2-4";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+	};
+
+	key_voldown: key-voldown-pins {
+		samsung,pins = "gpa0-4";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+	};
+
+	key_volup: key-volup-pins {
+		samsung,pins = "gpa0-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+	};
+
+	key_wink: key-wink-pins {
+		samsung,pins = "gpa0-6";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+	};
+};
+
+&pinctrl_alive {
+	max77705_irq: max77705-irq-pins {
+		samsung,pins = "gpa1-6";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+&pinctrl_cmgp {
+	hsi2c40_bus: hsi2c40-bus-pins {
+		samsung,pins = "gpm14-0", "gpm15-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+&usi_cmgp3 {
+	status = "okay";
+};
+
+/* CMGP I2C: MAX77705 PMIC/charger/USB-C controller (USB data path, role, charging) */
+&hsi2c_cmgp40 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&hsi2c40_bus>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	max77705: pmic@66 {
+		compatible = "maxim,max77705";
+		reg = <0x66>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&max77705_irq>;
+		interrupt-parent = <&gpa1>;
+		interrupts = <6 IRQ_TYPE_LEVEL_LOW>;
+		interrupt-controller;
+		#interrupt-cells = <1>;
+		#address-cells = <0>;
+		wakeup-source;
+
+		usbc {
+			compatible = "maxim,max77705-usbc";
+			usb-role-switch = <&dwc3>;
+		};
+
+		/* notification LED; channel 0 is wired to a white die that is not fitted */
+		leds {
+			compatible = "maxim,max77705-rgb";
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			multi-led@1 {
+				reg = <1>;
+				color = <LED_COLOR_ID_RGB>;
+				function = LED_FUNCTION_INDICATOR;
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				led@1 {
+					reg = <1>;
+					color = <LED_COLOR_ID_RED>;
+				};
+
+				led@2 {
+					reg = <2>;
+					color = <LED_COLOR_ID_GREEN>;
+				};
+
+				led@3 {
+					reg = <3>;
+					color = <LED_COLOR_ID_BLUE>;
+				};
+			};
+		};
+
+		/*
+		 * Linear resonant actuator, driven by the PWM on gpp3-1. The
+		 * chip divides the PWM by 128 and the actuator resonates near
+		 * 160 Hz. The timer counts in 1 us steps, so 49 us is closest.
+		 */
+		haptic {
+			compatible = "maxim,max77705-haptic";
+			haptic-supply = <&motor_vdd>;
+			pwms = <&pwm 1 49000 0>;
+			maxim,max-duty-cycle-percent = <75>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&motor_pwm>;
+		};
+	};
+
+	fuel-gauge@36 {
+		compatible = "maxim,max77705-battery";
+		reg = <0x36>;
+		shunt-resistor-micro-ohms = <5000>;
+		power-supplies = <&max77705_charger>;
+		/* the gauge is told the temperature of the pack's thermistor */
+		io-channels = <&adc 4>;
+		io-channel-names = "thermistor";
+		temperature-lookup-table =
+			<(-20000) 3678>,
+			<(-15000) 3578>,
+			<(-10000) 3463>,
+			<(-5000) 3309>,
+			<0 3127>,
+			<5000 2937>,
+			<10000 2723>,
+			<15000 2492>,
+			<20000 2263>,
+			<25000 2042>,
+			<30000 1787>,
+			<35000 1575>,
+			<40000 1384>,
+			<45000 1189>,
+			<50000 1054>,
+			<55000 903>,
+			<60000 764>,
+			<65000 667>,
+			<70000 551>,
+			<75000 483>,
+			<80000 415>,
+			<85000 336>,
+			<90000 275>;
+	};
+
+	max77705_charger: charger@69 {
+		compatible = "maxim,max77705-charger";
+		reg = <0x69>;
+		interrupt-parent = <&max77705>;
+		interrupts = <0>;
+		maxim,monitor-only;
+	};
+};
+
+/* Touchscreen: sec_ts on hsi2c@104b0000 (PERIC0 USI03), attention line gpa1-0 */
+&pinctrl_alive {
+	tsp_irq: tsp-irq-pins {
+		samsung,pins = "gpa1-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+
+	tsp_irq_sleep: tsp-irq-sleep-pins {
+		samsung,pins = "gpa1-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+	};
+};
+
+&pinctrl_peric0 {
+	hsi2c_peric0_3_bus: hsi2c-peric0-3-bus-pins {
+		samsung,pins = "gpp1-4", "gpp1-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+&usi_peric0_3 {
+	status = "okay";
+};
+
+&hsi2c_peric0_3 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&hsi2c_peric0_3_bus>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	touchscreen: touchscreen@48 {
+		compatible = "sec,sec_ts";
+		reg = <0x48>;
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&tsp_irq>;
+		pinctrl-1 = <&tsp_irq_sleep>;
+		interrupt-parent = <&gpa1>;
+		interrupts = <0 IRQ_TYPE_LEVEL_LOW>;
+		vdd-supply = <&tsp_io>;
+		avdd-supply = <&tsp_avdd>;
+		sec,max_coords = <4096 4096>;
+		sec,firmware_name = "tsp_sec/y761_star2.fw";
+		sec,pressure-home-key;
+		wakeup-source;
+	};
+};
+
+&pinctrl_peric1 {
+	decon_f_te: decon-f-te-pins {
+		samsung,pins = "gpd0-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+	};
+};
+
+&decon_takeover {
+	pinctrl-names = "default";
+	pinctrl-0 = <&decon_f_te>;
+	samsung,trigger-hz = <30>;
+	status = "okay";
+};
+
+&gpu {
+	status = "okay";
+};
+
+/* Debug UART (ttySAC0); S-Boot already configured it and prints on it */
+&serial_0 {
+	status = "okay";
+};
+
+/* UFS: the card supply is a GPIO controlled fixed regulator (gpd0-2) */
+&ufs {
+	vcc-supply = <&ufs_vcc>;
+	status = "okay";
+};
+
+/* USB: dual role at high speed, switched by the Type-C controller; no SuperSpeed yet */
+&usbdrd_phy {
+	status = "okay";
+};
+
+&usbdrd {
+	status = "okay";
+};
+
+&dwc3 {
+	dr_mode = "otg";
+	usb-role-switch;
+	role-switch-default-mode = "peripheral";
+};
+
+&pcie0 {
+	pinctrl-names = "default", "idle";
+	pinctrl-0 = <&pcie0_clkreq &pcie0_perst &pcie_wake>;
+	pinctrl-1 = <&pcie0_perst &pcie_wake>;
+	vpcie3v3-supply = <&vpcie3v3>;
+	status = "okay";
+};
+
+&serial_1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart1_bus>;
+	status = "okay";
+};
+
+&hsi2c_peric1_11 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&bt_expander_i2c>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	bt_ioexpander: gpio@22 {
+		compatible = "nxp,pcal6524";
+		reg = <0x22>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		reset-gpios = <&gpg3 6 GPIO_ACTIVE_LOW>;
+	};
+};
+
+&pinctrl_peric1 {
+	bt_expander_i2c: bt-expander-i2c-pins {
+		samsung,pins = "gpp6-2", "gpp6-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_3>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+&pinctrl_alive {
+	uart1_bus: uart1-bus-pins {
+		samsung,pins = "gpq0-3", "gpq0-2", "gpq0-1", "gpq0-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+	};
+
+	pcie_wake: pcie-wake-pins {
+		samsung,pins = "gpa3-2";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+
+
+	wlan_host_wake: wlan-host-wake-pins {
+		samsung,pins = "gpa0-7";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+		samsung,pin-con-pdn = <EXYNOS_PIN_PDN_PREV>;
+		samsung,pin-pud-pdn = <EXYNOS_PIN_PULL_DOWN>;
+	};
+
+};
+
+&pinctrl_peric0 {
+	bt_wake: bt-wake-pins {
+		samsung,pins = "gpg2-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-con-pdn = <EXYNOS_PIN_PDN_PREV>;
+	};
+
+	wlan_reg_on: wlan-reg-on-pins {
+		samsung,pins = "gpg0-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <EXYNOS7_PIN_DRV_LV4>;
+		samsung,pin-con-pdn = <EXYNOS_PIN_PDN_PREV>;
+	};
+
+};
+
+/*
+ * Camera PMIC S2MPB02 on hsi2c@10920000 (PERIC1 USI10): rails of the rear,
+ * front and OIS modules, and the flash/torch/IR LED driver.
+ */
+&pinctrl_peric1 {
+	hsi2c_peric1_10_bus: hsi2c-peric1-10-bus-pins {
+		samsung,pins = "gpp6-0", "gpp6-1";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+&usi_peric1_10 {
+	status = "okay";
+};
+
+&hsi2c_peric1_10 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&hsi2c_peric1_10_bus>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	camera_pmic: pmic@59 {
+		compatible = "samsung,s2mpb02";
+		reg = <0x59>;
+
+		regulators {
+			s2mpb02_buck1: s2mpb02-buck1 {
+				regulator-name = "VDD_EXT_1P3_PB03";
+				regulator-min-microvolt = <1300000>;
+				regulator-max-microvolt = <1300000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			s2mpb02_buck2: s2mpb02-buck2 {
+				regulator-name = "VDD_EXT_1P3_PB02";
+				regulator-min-microvolt = <1300000>;
+				regulator-max-microvolt = <1300000>;
+			};
+
+			s2mpb02_bb: s2mpb02-bb {
+				regulator-name = "VREG_BOOST_BYP";
+				regulator-min-microvolt = <2600000>;
+				regulator-max-microvolt = <4000000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			s2mpb02_ldo1: s2mpb02-ldo1 {
+				regulator-name = "S2MPB02_LDO1";
+				regulator-min-microvolt = <900000>;
+				regulator-max-microvolt = <900000>;
+			};
+
+			s2mpb02_ldo2: s2mpb02-ldo2 {
+				regulator-name = "S2MPB02_LDO2";
+				regulator-min-microvolt = <1000000>;
+				regulator-max-microvolt = <1000000>;
+			};
+
+			s2mpb02_ldo3: s2mpb02-ldo3 {
+				regulator-name = "VDDD_1.05V_SUB";
+				regulator-min-microvolt = <1000000>;
+				regulator-max-microvolt = <1050000>;
+			};
+
+			s2mpb02_ldo4: s2mpb02-ldo4 {
+				regulator-name = "S2MPB02_LDO4";
+				regulator-min-microvolt = <1200000>;
+				regulator-max-microvolt = <1200000>;
+			};
+
+			s2mpb02_ldo5: s2mpb02-ldo5 {
+				regulator-name = "VDDD_1.05V_VT";
+				regulator-min-microvolt = <1000000>;
+				regulator-max-microvolt = <1050000>;
+			};
+
+			s2mpb02_ldo6: s2mpb02-ldo6 {
+				regulator-name = "VDDIO_1.8V_VT";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			s2mpb02_ldo7: s2mpb02-ldo7 {
+				regulator-name = "VDDIO_1.8V_SUB";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			s2mpb02_ldo8: s2mpb02-ldo8 {
+				regulator-name = "HRM_1.8V_AP";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			s2mpb02_ldo9: s2mpb02-ldo9 {
+				regulator-name = "S2MPB02_LDO9";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-always-on;
+			};
+
+			s2mpb02_ldo10: s2mpb02-ldo10 {
+				regulator-name = "VDDD_1.8V_OIS";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			s2mpb02_ldo11: s2mpb02-ldo11 {
+				regulator-name = "VDDA_2.8V_SUB";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+			};
+
+			s2mpb02_ldo12: s2mpb02-ldo12 {
+				regulator-name = "VDDAF_2.8V_SUB";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+			};
+
+			s2mpb02_ldo13: s2mpb02-ldo13 {
+				regulator-name = "VDDA_2.8V_VT";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+			};
+
+			s2mpb02_ldo14: s2mpb02-ldo14 {
+				regulator-name = "VDDAF_COMMON_CAM";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+			};
+
+			s2mpb02_ldo15: s2mpb02-ldo15 {
+				regulator-name = "VDDD_2.8V_OIS";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+			};
+
+			s2mpb02_ldo16: s2mpb02-ldo16 {
+				regulator-name = "VDDAF_2.8V_VT";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+			};
+
+			s2mpb02_ldo17: s2mpb02-ldo17 {
+				regulator-name = "VDD_GRIP_1P8";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			s2mpb02_ldo18: s2mpb02-ldo18 {
+				regulator-name = "VDD_PROXY_LED_3P3";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3300000>;
+			};
+
+		};
+
+		leds {
+			compatible = "samsung,s2mpb02-leds";
+			samsung,flash-current-step = <12>;
+			samsung,flash-timeout-step = <7>;
+			samsung,torch-current-step = <12>;
+			samsung,torch-timeout-step = <15>;
+			samsung,torch-movie-current-step = <11>;
+		};
+	};
+};
+
+&usi_peric1_8 {
+	status = "okay";
+};
+
+&hsi2c_peric1_8 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&hsi2c_peric1_8_bus>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	nfc@27 {
+		compatible = "samsung,s3nrn82-hal";
+		reg = <0x27>;
+		irq-gpios = <&gpa1 2 GPIO_ACTIVE_HIGH>;
+		clock-request-gpios = <&gpa2 6 GPIO_ACTIVE_HIGH>;
+		/* high holds the chip powered down */
+		enable-gpios = <&bt_ioexpander 11 GPIO_ACTIVE_LOW>;
+		firmware-gpios = <&bt_ioexpander 9 GPIO_ACTIVE_HIGH>;
+		clocks = <&pmu_system_controller 0>;
+		pvdd-supply = <&vdd_nfc_1p8>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&nfc_irq &nfc_clk_req>;
+	};
+};
+
+&pinctrl_peric1 {
+	hsi2c_peric1_8_bus: hsi2c-peric1-8-bus-pins {
+		samsung,pins = "gpp5-0", "gpp5-1";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+&pinctrl_alive {
+	nfc_irq: nfc-irq-pins {
+		samsung,pins = "gpa1-2";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+	};
+
+	nfc_clk_req: nfc-clk-req-pins {
+		samsung,pins = "gpa2-6";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+	};
+};
+
+&usi_chub0 {
+	status = "okay";
+};
+
+&spi_chub0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&spi_chub0_bus &spi_chub0_miso>;
+	cs-gpios = <&gph0 3 GPIO_ACTIVE_LOW>;
+	num-cs = <1>;
+	status = "okay";
+
+	gnss@0 {
+		compatible = "brcm,bcm47752";
+		reg = <0>;
+		spi-max-frequency = <25000000>;
+		spi-cpol;
+		spi-cpha;
+		host-wake-gpios = <&gpa1 7 GPIO_ACTIVE_HIGH>;
+		mcu-req-gpios = <&gph0 5 GPIO_ACTIVE_HIGH>;
+		mcu-resp-gpios = <&gph0 4 GPIO_ACTIVE_HIGH>;
+		power-gpios = <&gpg0 2 GPIO_ACTIVE_HIGH>;
+		vdd-supply = <&vdd_mcu_1p8>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&gnss_host_wake &gnss_mcu_req &gnss_mcu_resp &gnss_power>;
+
+		controller-data {
+			samsung,spi-feedback-delay = <0>;
+		};
+	};
+};
+
+&pinctrl_alive {
+	gnss_host_wake: gnss-host-wake-pins {
+		samsung,pins = "gpa1-7";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+	};
+};
+
+&pinctrl_chub {
+	gnss_mcu_req: gnss-mcu-req-pins {
+		samsung,pins = "gph0-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+
+	gnss_mcu_resp: gnss-mcu-resp-pins {
+		samsung,pins = "gph0-4";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+&pinctrl_peric0 {
+	gnss_power: gnss-power-pins {
+		samsung,pins = "gpg0-2";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+	};
+};
+
+/ {
+	/* RTC block of the S2MPS18, whose interrupt line it has to itself */
+	rtc {
+		compatible = "samsung,exynos9810-s2mps18-rtc";
+		samsung,acpm = <&acpm 2>;
+		interrupt-parent = <&gpa0>;
+		interrupts = <1 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pmic_irq>;
+	};
+};
+
+&pinctrl_alive {
+	pmic_irq: pmic-irq-pins {
+		samsung,pins = "gpa0-1";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
+	};
+};
+
+&pinctrl_alive {
+	fp_irq: fp-irq-pins {
+		samsung,pins = "gpa1-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+
+	fp_irq_sleep: fp-irq-sleep-pins {
+		samsung,pins = "gpa1-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+	};
+};
+
+/* Vibration motor */
+&pinctrl_peric0 {
+	motor_boost_en: motor-boost-en-pins {
+		samsung,pins = "gpg1-7";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+
+	motor_pwm: motor-pwm-pins {
+		samsung,pins = "gpp3-1";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+	};
+};
+
+&pwm {
+	samsung,pwm-outputs = <1>;
+	status = "okay";
+};
+
+&adc {
+	vdd-supply = <&adc_vdd>;
+	status = "okay";
+};
+
+/*
+ * Audio codec: Cirrus Logic CS47L93 on spi@10470000, chip select gpp0-7,
+ * interrupt gpa2-2, reset gpg1-0. Its master clock is CLKOUT0 of the PMU.
+ */
+/ {
+	/* 32.768 kHz output of the S2MPS18, on from power-up */
+	pmic_32k: clock-32768 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <32768>;
+		clock-output-names = "pmic_32k";
+	};
+};
+
+/* CLKOUT0 and CLKOUT1 both take the oscillator */
+&pmu_system_controller {
+	clocks = <&oscclk>, <&oscclk>;
+	clock-names = "clkout0", "clkout1";
+};
+
+&pinctrl_peric0 {
+	codec_spi_bus: codec-spi-bus-pins {
+		samsung,pins = "gpp0-4", "gpp0-5", "gpp0-6";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <0>;
+	};
+
+	codec_spi_cs: codec-spi-cs-pins {
+		samsung,pins = "gpp0-7";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+		samsung,pin-drv = <0>;
+	};
+
+	codec_reset: codec-reset-pins {
+		samsung,pins = "gpg1-0";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+&pinctrl_alive {
+	codec_irq: codec-irq-pins {
+		samsung,pins = "gpa2-2";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+&usi_peric0_1 {
+	status = "okay";
+};
+
+&spi_peric0_1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&codec_spi_bus &codec_spi_cs>;
+	cs-gpios = <&gpp0 7 GPIO_ACTIVE_LOW>;
+	num-cs = <1>;
+	status = "okay";
+
+	cs47l93: codec@0 {
+		compatible = "cirrus,cs47l93";
+		reg = <0>;
+		spi-max-frequency = <25000000>;
+
+		interrupts-extended = <&gpa2 2 IRQ_TYPE_LEVEL_LOW>;
+		interrupt-controller;
+		#interrupt-cells = <2>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		#sound-dai-cells = <1>;
+
+		reset-gpios = <&gpg1 0 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&codec_irq &codec_reset &codec_aif>;
+
+		clocks = <&pmu_system_controller 1>, <&pmic_32k>;
+		clock-names = "mclk1", "mclk2";
+
+		AVDD-supply = <&vdd_pmic_codec_1p8>;
+		DBVDD1-supply = <&vdd_pmic_codec_1p8>;
+		CPVDD1-supply = <&vdd_pmic_codec_1p8>;
+		CPVDD2-supply = <&vdd_codec_1p2>;
+		DCVDD-supply = <&vdd_codec_1p2>;
+
+		cirrus,dmic-ref = <0 1 1 1>;
+		cirrus,inmode = <2 2 0 0 2 2 1 1>;
+		cirrus,out-mono = <0 0 1 0 0 0>;
+		cirrus,gpsw = <3 0>;
+
+		/* The 3.5 mm jack, on the codec's second headphone output */
+		cirrus,accdet {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			acc@2 {
+				reg = <2>;
+				cirrus,init-delay-ms = <30>;
+				cirrus,jd-use-jd2;
+				cirrus,jd-wake-time = <5000>;
+				cirrus,hs-mic = <1>;
+
+				cirrus,micd-bias-start-time = <1>;
+				cirrus,micd-rate = <7>;
+				cirrus,micd-dbtime = <1>;
+				cirrus,micd-detect-debounce-ms = <300>;
+				cirrus,micd-timeout-ms = <1000>;
+				cirrus,micd-clamp-mode = <8>;
+				cirrus,micd-force-micbias;
+				cirrus,micd-software-compare;
+				cirrus,micd-open-circuit-declare = <1>;
+				cirrus,micd-configs = <0 1 4 0 1>;
+				/* ohms, then the key a button of that value sends */
+				cirrus,micd-ranges = <
+					116 KEY_MEDIA
+					173 KEY_VOICECOMMAND
+					321 KEY_VOLUMEUP
+					752 KEY_VOLUMEDOWN
+					1257 KEY_SEARCH
+				>;
+
+				cirrus,hpd-pins = <2 5 0 0>;
+				cirrus,hpdet-short-circuit-imp = <2>;
+				cirrus,hpdet-ext-res = <3300>;
+
+				cirrus,moisture-pin = <7>;
+				cirrus,moisture-imp = <2000>;
+				cirrus,moisture-debounce = <100>;
+			};
+		};
+
+		micvdd {
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+		};
+
+		/* AIF1 shares its four pins with GPIO5-8, which they are after reset */
+		codec_aif: codec-aif-pins {
+			aif1-pins {
+				groups = "aif1";
+				function = "aif1";
+				bias-bus-hold;
+			};
+
+			gpio9-pins {
+				groups = "gpio9";
+				function = "io";
+				bias-disable;
+				drive-strength = <8>;
+			};
+
+			gpio10-pins {
+				groups = "gpio10";
+				function = "io";
+				bias-disable;
+				drive-strength = <8>;
+			};
+
+			aif3-pins {
+				groups = "aif3";
+				function = "aif3";
+				bias-bus-hold;
+			};
+		};
+	};
+};
+
+/*
+ * Audio: UAIF0 is wired to AIF1 of the codec, UAIF1 to the two MAX98512 speaker
+ * amplifiers, UAIF2 to the codec AIF of the modem path and UAIF3 to Bluetooth.
+ */
+/ {
+	sound {
+		compatible = "samsung,exynos9810-star-madera";
+		pinctrl-names = "default", "sleep";
+		pinctrl-0 = <&aud_codec_mclk>;
+		pinctrl-1 = <&aud_codec_mclk_idle>;
+
+		samsung,pmu-syscon = <&pmu_system_controller>;
+		samsung,abox = <&abox>;
+		samsung,codec = <&cs47l93>, <&speaker_amp>;
+		samsung,rdma = <&abox_rdma_0>, <&abox_rdma_1>,
+			       <&abox_rdma_2>, <&abox_rdma_3>,
+			       <&abox_rdma_4>, <&abox_rdma_5>,
+			       <&abox_rdma_6>, <&abox_rdma_7>;
+		samsung,wdma = <&abox_wdma_0>, <&abox_wdma_1>,
+			       <&abox_wdma_2>, <&abox_wdma_3>,
+			       <&abox_wdma_4>;
+		samsung,uaif = <&abox_uaif_0>, <&abox_uaif_1>,
+			       <&abox_uaif_2>, <&abox_uaif_3>;
+		samsung,dsif = <&abox_dsif>;
+
+		samsung,audio-routing =
+			"HEADSETMIC", "MICBIAS2A",
+			"IN1BLN", "HEADSETMIC",
+			"IN1BLP", "HEADSETMIC",
+			"DMIC1", "MICBIAS1A",
+			"IN3L", "DMIC1",
+			"DMIC2", "MICBIAS1B",
+			"IN2ALN", "DMIC2",
+			"IN2ALP", "DMIC2",
+			"DMIC3", "MICBIAS1C",
+			"IN3R", "DMIC3",
+			"DMIC4", "MICBIAS1B",
+			"IN4L", "DMIC4",
+			"IN2BL", "FM",
+			"IN2BR", "FM",
+			"RECEIVER", "HPOUT3L",
+			"RECEIVER", "HPOUT3R",
+			"HEADPHONE", "HPOUT2L",
+			"HEADPHONE", "HPOUT2R",
+			"BLUETOOTH SPK", "ABOX UAIF3 Playback",
+			"ABOX UAIF3 Capture", "BLUETOOTH MIC",
+			"VOUTPUT", "ABOX UAIF0 Playback",
+			"ABOX UAIF1 Capture", "VINPUT1",
+			"SPEAKER", "HiFi Playback",
+			"VOUTPUTCALL", "ABOX UAIF2 Playback",
+			"ABOX UAIF2 Capture", "VINPUTCALL";
+	};
+};
+
+&abox {
+	memory-region = <&abox_rmem>;
+
+	abox_debug: debug {
+		compatible = "samsung,abox-debug";
+		memory-region = <&abox_rmem>;
+	};
+};
+
+&usi_peric1_7 {
+	status = "okay";
+};
+
+/* speaker amplifiers: the top one doubles as the earpiece */
+&hsi2c_peric1_7 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&hsi2c_peric1_7_bus>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	speaker_amp: amplifier@39 {
+		compatible = "maxim,max98512";
+		reg = <0x39>;
+		#sound-dai-cells = <0>;
+		maxim,secondary-address = <0x3a>;
+		maxim,spk-gain = <5>;
+		maxim,spk-gain-left = <5>;
+		maxim,spk-gain-right = <5>;
+		maxim,spk-gain-rcv = <1>;
+		maxim,digital-gain = <64>;
+		maxim,digital-gain-rcv = <52>;
+		maxim,current-limit-left = <22>;
+		maxim,current-limit-right = <62>;
+		maxim,sysclk-hz = <12288000>;
+		maxim,platform-info = <2 0 0 0 0 52>;
+		maxim,boost-step = <15 15 15 15 15 15 15 15
+				    15 15 15 15 15 15 2 0>;
+		maxim,adc-threshold = <7>;
+		maxim,interleave-mode;
+	};
+};
+
+&pinctrl_peric1 {
+	hsi2c_peric1_7_bus: hsi2c-peric1-7-bus-pins {
+		samsung,pins = "gpp4-4", "gpp4-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_2>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
