@@ -2357,8 +2357,11 @@ int madera_in_ev(struct snd_soc_dapm_widget *w, struct snd_kcontrol *kcontrol,
 		break;
 	case SND_SOC_DAPM_POST_PMU:
 		priv->in_pending--;
-		snd_soc_component_update_bits(component, reg,
-					      MADERA_IN1L_MUTE, 0);
+		/* accessory detect owns the mute while a button is down */
+		if (!priv->madera->hs_mic_muted ||
+		    priv->madera->hs_mic != (w->shift ^ 1) + 1)
+			snd_soc_component_update_bits(component, reg,
+						      MADERA_IN1L_MUTE, 0);
 
 		/* If this is the last input pending then allow VU */
 		if (priv->in_pending == 0) {
