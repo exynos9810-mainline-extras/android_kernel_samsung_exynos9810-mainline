@@ -916,4 +916,52 @@ void wl_cfgdbg_tput_debug_work(struct work_struct *work);
 int wl_cfgdbg_tput_debug_get_cmd(struct wiphy *wiphy,
 	struct wireless_dev *wdev, const void *data, int len);
 #endif /* TPUT_DEBUG_DUMP */
+/*
+ * Link layer statistics as the Android Wi-Fi HAL reads them (see
+ * hardware_legacy/link_layer_stats.h), for a 64-bit HAL.
+ */
+enum andr_lstats_attribute {
+	ANDR_LSTATS_ATTRIBUTE_NUM_RADIO = 1,
+	ANDR_LSTATS_ATTRIBUTE_STATS_INFO = 2
+};
+
+/* followed by num_channels channel statistics */
+typedef struct {
+	uint32 radio;
+	uint32 on_time;
+	uint32 tx_time;
+	uint32 num_tx_levels;
+	uint64 tx_time_per_levels;	/* a pointer on the HAL side */
+	uint32 rx_time;
+	uint32 on_time_scan;
+	uint32 on_time_nbd;
+	uint32 on_time_gscan;
+	uint32 on_time_roam_scan;
+	uint32 on_time_pno_scan;
+	uint32 on_time_hs20;
+	uint32 num_channels;
+} hal_radio_stat_h;
+
+/* followed by num_rate rate statistics */
+typedef struct {
+	uint32 type;
+	uint8 peer_mac_address[6];
+	uint32 capabilities;
+	uint16 bssload_sta_count;
+	uint16 bssload_chan_util;
+	uint8 bssload_pad[4];
+	uint32 num_rate;
+} hal_peer_info_h;
+
+typedef struct {
+	uint32 rate;	/* preamble:3, nss:2, bw:3, rateMcsIdx:8 */
+	uint32 bitrate;
+	uint32 tx_mpdu;
+	uint32 rx_mpdu;
+	uint32 mpdu_lost;
+	uint32 retries;
+	uint32 retries_short;
+	uint32 retries_long;
+} hal_rate_stat;
+
 #endif /* _wl_cfgvendor_h_ */

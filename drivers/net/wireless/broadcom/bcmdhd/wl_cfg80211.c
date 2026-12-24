@@ -14465,7 +14465,7 @@ wl_cfg80211_netdev_notifier_call(struct notifier_block * nb,
 
 	wdev = ndev_to_wdev(dev);
 	if (!wdev) {
-		WL_ERR(("wdev null. Do nothing\n"));
+		WL_DBG(("wdev null. Do nothing\n"));
 		return NOTIFY_DONE;
 	}
 
@@ -20524,7 +20524,7 @@ bool wl_cfg80211_is_dpp_gas_action(void *frame, u32 frame_len)
 		/* We are interested only in MNG ADV ID. Skip any other id. */
 		ie = bcm_parse_tlvs(ie, len, DOT11_MNG_ADVERTISEMENT_ID);
 	} else if (act_frm->action == WL_PUB_AF_GAS_IRESP) {
-		ie = (bcm_tlv_t *)&act_frm->query_data[WL_GAS_RESP_OFFSET];
+		ie = (bcm_tlv_t *)((u8 *)act_frm->query_data + WL_GAS_RESP_OFFSET);
 		/* We are interested only in MNG ADV ID. Skip any other id. */
 		ie = bcm_parse_tlvs(ie, len, DOT11_MNG_ADVERTISEMENT_ID);
 	} else {
