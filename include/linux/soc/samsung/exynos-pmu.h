@@ -42,6 +42,7 @@ static inline struct regmap *exynos_get_pmu_regmap_by_phandle(struct device_node
 #ifdef CONFIG_EXYNOS9810_MONGOOSE_CPUS
 int exynos9810_cpu_system_init(void);
 bool exynos9810_cpu_power_ready(unsigned int cpu);
+int exynos9810_cpu_wait_off(unsigned int cpu);
 #else
 static inline int exynos9810_cpu_system_init(void)
 {
@@ -51,6 +52,11 @@ static inline int exynos9810_cpu_system_init(void)
 static inline bool exynos9810_cpu_power_ready(unsigned int cpu)
 {
 	return true;
+}
+
+static inline int exynos9810_cpu_wait_off(unsigned int cpu)
+{
+	return 0;
 }
 #endif
 

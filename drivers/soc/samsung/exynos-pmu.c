@@ -33,6 +33,10 @@
 #define EXYNOS9810_CPU_INFORM_C2		0x00000001
 
 #define EXYNOS9810_PMU_EVENT_ENABLE_GRP2		0x7f08
+/* Power state of the CPUCL1 (Mongoose) cores, 0 when off */
+#define EXYNOS9810_PMU_CPUCL1_CPU0_STATUS	0x2004
+#define EXYNOS9810_PMU_CPU_STATUS_STRIDE	0x0008
+#define EXYNOS9810_PMU_CPU_STATUS_ON		0xf
 #define EXYNOS9810_GRP1_INTR_BID_UPEND		0x0108
 #define EXYNOS9810_GRP1_INTR_BID_CLEAR		0x010c
 #define EXYNOS9810_GRP2_INTR_BID_ENABLE		0x0200
@@ -441,6 +445,33 @@ bool exynos9810_cpu_power_ready(unsigned int cpu)
 		return test_bit(cpu, context->exynos9810_cpu_ready);
 
 	return READ_ONCE(exynos9810_cpu_system_initialized);
+}
+
+/*
+ * The firmware has no AFFINITY_INFO, so only the PMU knows when a Mongoose
+ * core has lost power. Wait for that, as the vendor kernel does, before the
+ * core is started again or the other big cores are clocked faster.
+ */
+int exynos9810_cpu_wait_off(unsigned int cpu)
+{
+	struct exynos_pmu_context *context = READ_ONCE(pmu_context);
+	unsigned int reg, status = 0;
+	int ret;
+
+	if (!context)
+		return -ENODEV;
+
+	reg = EXYNOS9810_PMU_CPUCL1_CPU0_STATUS +
+	      MPIDR_AFFINITY_LEVEL(cpu_logical_map(cpu), 0) *
+	      EXYNOS9810_PMU_CPU_STATUS_STRIDE;
+	ret = regmap_read_poll_timeout(context->pmureg, reg, status,
+				       !(status & EXYNOS9810_PMU_CPU_STATUS_ON),
+				       10, 500000);
+	if (ret)
+		dev_err(context->dev, "CPU%u still powered, status %#x\n",
+			cpu, status);
+
+	return ret;
 }
 
 static int __exynos9810_cpu_power_on(struct exynos_pmu_context *context,

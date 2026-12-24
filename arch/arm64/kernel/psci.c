@@ -104,8 +104,15 @@ static int cpu_psci_cpu_kill(unsigned int cpu)
 	int err;
 	unsigned long start, end;
 
-	if (!psci_ops.affinity_info)
+	/*
+	 * PSCI 0.1, as on Exynos 9810, cannot tell when a core is off. Ask the
+	 * PMU about the Mongoose cores, which get switched off at run time.
+	 */
+	if (!psci_ops.affinity_info) {
+		if (cpu_psci_is_exynos9810_mongoose(cpu))
+			return exynos9810_cpu_wait_off(cpu);
 		return 0;
+	}
 	/*
 	 * cpu_kill could race with cpu_die and we can
 	 * potentially end up declaring this cpu undead
