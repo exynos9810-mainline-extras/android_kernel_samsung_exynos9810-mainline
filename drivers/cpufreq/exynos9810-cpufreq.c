@@ -223,17 +223,6 @@ static int exynos9810_cpufreq_verify(struct cpufreq_policy_data *data)
 	return cpufreq_generic_frequency_table_verify(data);
 }
 
-/* Keep the policy while a cluster is off: its limits must survive that */
-static int exynos9810_cpufreq_online(struct cpufreq_policy *policy)
-{
-	return 0;
-}
-
-static int exynos9810_cpufreq_offline(struct cpufreq_policy *policy)
-{
-	return 0;
-}
-
 static unsigned int exynos9810_cpufreq_get(unsigned int cpu)
 {
 	struct cpufreq_policy *policy = cpufreq_cpu_get_raw(cpu);
@@ -262,6 +251,27 @@ static void exynos9810_cpufreq_vote_mif(unsigned int domain, unsigned int khz)
 	ret = clk_set_min_rate(cf->mif, max(cf->mif_vote[0], cf->mif_vote[1]) * 1000);
 	if (ret)
 		pr_warn_ratelimited("exynos9810-cpufreq: MIF vote failed: %d\n", ret);
+}
+
+/* Keep the policy while a cluster is off: its limits must survive that */
+static int exynos9810_cpufreq_online(struct cpufreq_policy *policy)
+{
+	struct policy_priv *p = policy->driver_data;
+
+	/* no frequency change follows if the governor keeps the current one */
+	exynos9810_cpufreq_vote_mif(p->domain, policy->cur);
+
+	return 0;
+}
+
+/* a cluster that is off needs no memory bandwidth */
+static int exynos9810_cpufreq_offline(struct cpufreq_policy *policy)
+{
+	struct policy_priv *p = policy->driver_data;
+
+	exynos9810_cpufreq_vote_mif(p->domain, 0);
+
+	return 0;
 }
 
 static int exynos9810_cpufreq_target(struct cpufreq_policy *policy, unsigned int index)
