@@ -1,0 +1,8 @@
+What:		/sys/bus/i2c/devices/.../home_button_pressure
+Date:		December 2026
+Contact:	linux-input@vger.kernel.org
+Description:
+		How hard the pressure sensing home button under the display has
+		to be pressed, from 1 (lightest) to 5 (firmest). Reading returns
+		the level the touch controller is using. Only present on boards
+		with that button.
