@@ -897,6 +897,7 @@
 
 		usbc {
 			compatible = "maxim,max77705-usbc";
+			usb-role-switch = <&dwc3>;
 		};
 
 		/* notification LED; channel 0 is wired to a white die that is not fitted */
@@ -1066,13 +1067,19 @@
 	status = "okay";
 };
 
-/* USB: device (gadget) mode at high speed; SuperSpeed and host are not ported yet */
+/* USB: dual role at high speed, switched by the Type-C controller; no SuperSpeed yet */
 &usbdrd_phy {
 	status = "okay";
 };
 
 &usbdrd {
 	status = "okay";
+};
+
+&dwc3 {
+	dr_mode = "otg";
+	usb-role-switch;
+	role-switch-default-mode = "peripheral";
 };
 
 &pcie0 {
