@@ -880,7 +880,12 @@ static void ffs_user_copy_worker(struct work_struct *work)
 			kthread_use_mm(io_data->mm);
 			ret = ffs_copy_to_iter(io_data->buf, ret, &io_data->data);
 			kthread_unuse_mm(io_data->mm);
-			mmput(io_data->mm);
+			/*
+			 * If the owner has exited this is the last reference, and
+			 * __mmput() waits for its aio requests, which only this
+			 * workqueue can complete.
+			 */
+			mmput_async(io_data->mm);
 		} else {
 			ret = -EFAULT;
 		}

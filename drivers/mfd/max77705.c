@@ -15,9 +15,18 @@
 #include <linux/regmap.h>
 #include <linux/of.h>
 
+static const struct resource max77705_usbc_resources[] = {
+	DEFINE_RES_IRQ(3),	/* MAX77705_SRC_IRQ_USBC is index 3 in max77705_irqs[] */
+};
+
 static struct mfd_cell max77705_devs[] = {
+	{
+		.name = "max77705-usbc",
+		.of_compatible = "maxim,max77705-usbc",
+		.resources = max77705_usbc_resources,
+		.num_resources = ARRAY_SIZE(max77705_usbc_resources),
+	},
 	MFD_CELL_OF("max77705-rgb", NULL, NULL, 0, 0, "maxim,max77705-rgb"),
-	MFD_CELL_OF("max77705-charger", NULL, NULL, 0, 0, "maxim,max77705-charger"),
 	MFD_CELL_OF("max77705-haptic", NULL, NULL, 0, 0, "maxim,max77705-haptic"),
 };
 
@@ -105,8 +114,9 @@ static int max77705_i2c_probe(struct i2c_client *i2c)
 		return -ENODEV;
 
 	pmic_rev = pmic_rev_value & MAX77705_REVISION_MASK;
+	dev_info(dev, "PMIC rev 0x%x (PASS3 is 0x%x)\n", pmic_rev, MAX77705_PASS3);
 	if (pmic_rev != MAX77705_PASS3)
-		return dev_err_probe(dev, -ENODEV, "Rev.0x%x is not tested\n", pmic_rev);
+		dev_warn(dev, "Rev.0x%x is not tested, continuing\n", pmic_rev);
 
 	/* Active Discharge Enable */
 	regmap_update_bits(max77705->regmap, MAX77705_PMIC_REG_MAINCTRL1, 1, 1);
