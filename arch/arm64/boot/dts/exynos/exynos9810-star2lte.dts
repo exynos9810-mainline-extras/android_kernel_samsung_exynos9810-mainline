@@ -949,6 +949,33 @@
 		reg = <0x36>;
 		shunt-resistor-micro-ohms = <5000>;
 		power-supplies = <&max77705_charger>;
+		/* the gauge is told the temperature of the pack's thermistor */
+		io-channels = <&adc 4>;
+		io-channel-names = "thermistor";
+		temperature-lookup-table =
+			<(-20000) 3678>,
+			<(-15000) 3578>,
+			<(-10000) 3463>,
+			<(-5000) 3309>,
+			<0 3127>,
+			<5000 2937>,
+			<10000 2723>,
+			<15000 2492>,
+			<20000 2263>,
+			<25000 2042>,
+			<30000 1787>,
+			<35000 1575>,
+			<40000 1384>,
+			<45000 1189>,
+			<50000 1054>,
+			<55000 903>,
+			<60000 764>,
+			<65000 667>,
+			<70000 551>,
+			<75000 483>,
+			<80000 415>,
+			<85000 336>,
+			<90000 275>;
 	};
 
 	max77705_charger: charger@69 {
