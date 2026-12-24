@@ -89,6 +89,7 @@
 #define SEC_TS_TOUCHTYPE_WET		6
 
 #define SEC_TS_BIT_SETFUNC_TOUCH	BIT(0)
+#define SEC_TS_BIT_SETFUNC_GLOVE	BIT(3)
 #define SEC_TS_BIT_SETFUNC_PALM		BIT(5)
 #define SEC_TS_BIT_SETFUNC_WET		BIT(6)
 #define SEC_TS_DEFAULT_FUNCTIONS \
@@ -579,9 +580,45 @@ static ssize_t double_tap_to_wake_store(struct device *dev,
 }
 static DEVICE_ATTR_RW(double_tap_to_wake);
 
+static ssize_t glove_mode_show(struct device *dev,
+			       struct device_attribute *attr, char *buf)
+{
+	struct sec_ts *ts = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%d\n",
+			  !!(ts->touch_functions & SEC_TS_BIT_SETFUNC_GLOVE));
+}
+
+static ssize_t glove_mode_store(struct device *dev,
+				struct device_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct sec_ts *ts = dev_get_drvdata(dev);
+	bool enable;
+	int ret;
+
+	ret = kstrtobool(buf, &enable);
+	if (ret)
+		return ret;
+
+	mutex_lock(&ts->lock);
+	if (enable)
+		ts->touch_functions |= SEC_TS_BIT_SETFUNC_GLOVE;
+	else
+		ts->touch_functions &= ~SEC_TS_BIT_SETFUNC_GLOVE;
+	/* a sleeping controller gets it when it is configured again */
+	if (!ts->low_power && !ts->suspended)
+		ret = sec_ts_write(ts, SEC_TS_CMD_SET_TOUCHFUNCTION,
+				   &ts->touch_functions, 2);
+	mutex_unlock(&ts->lock);
+	return ret ? ret : count;
+}
+static DEVICE_ATTR_RW(glove_mode);
+
 static struct attribute *sec_ts_attrs[] = {
 	&dev_attr_home_button_pressure.attr,
 	&dev_attr_double_tap_to_wake.attr,
+	&dev_attr_glove_mode.attr,
 	NULL
 };
 
@@ -590,7 +627,11 @@ static umode_t sec_ts_attr_is_visible(struct kobject *kobj, struct attribute *at
 {
 	struct sec_ts *ts = dev_get_drvdata(kobj_to_dev(kobj));
 
-	return ts && ts->home_key ? attr->mode : 0;
+	if (!ts)
+		return 0;
+	/* the other two belong to the pressure sensitive home button */
+	return ts->home_key || attr == &dev_attr_glove_mode.attr ?
+	       attr->mode : 0;
 }
 
 static const struct attribute_group sec_ts_group = {
