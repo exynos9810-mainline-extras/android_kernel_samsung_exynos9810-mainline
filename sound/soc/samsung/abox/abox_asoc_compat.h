@@ -44,6 +44,23 @@ static inline int abox_dma_mmap_writecombine(struct device *dev,
 			DMA_ATTR_WRITE_COMBINE);
 }
 
+/*
+ * widget->work_list keeps its pointers into whatever list it was last on, so
+ * list_empty() cannot tell whether the widget is already part of this walk.
+ */
+static inline bool abox_dapm_widget_listed(struct snd_soc_dapm_widget *widget,
+		struct list_head *list)
+{
+	struct snd_soc_dapm_widget *w;
+
+	list_for_each_entry(w, list, work_list) {
+		if (w == widget)
+			return true;
+	}
+
+	return false;
+}
+
 static int abox_dapm_connected_ep(struct snd_soc_dapm_widget *widget,
 		struct list_head *list, enum snd_soc_dapm_direction dir)
 {
@@ -54,7 +71,7 @@ static int abox_dapm_connected_ep(struct snd_soc_dapm_widget *widget,
 	if (widget->endpoints[dir] >= 0)
 		return widget->endpoints[dir];
 
-	if (list && list_empty(&widget->work_list))
+	if (list && !abox_dapm_widget_listed(widget, list))
 		list_add_tail(&widget->work_list, list);
 
 	if ((widget->is_ep & SND_SOC_DAPM_DIR_TO_EP(dir)) &&

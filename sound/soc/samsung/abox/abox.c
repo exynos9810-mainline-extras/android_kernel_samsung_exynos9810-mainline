@@ -25,6 +25,7 @@
 #include <linux/workqueue.h>
 #include <linux/delay.h>
 #include <linux/suspend.h>
+#include <linux/ratelimit.h>
 
 #include <sound/soc.h>
 #include <sound/soc-dapm.h>
@@ -123,13 +124,19 @@ struct abox_data *abox_get_abox_data(void)
 	return p_abox_data;
 }
 
+static int abox_cpu_enable(bool enable);
+
 static int abox_iommu_fault_handler(
 		struct iommu_domain *domain, struct device *dev,
 		unsigned long fault_addr, int fault_flags, void *token)
 {
 	struct abox_data *data = token;
+	static DEFINE_RATELIMIT_STATE(fault_rs, 60 * HZ, 1);
 
-	abox_dbg_print_gpr(&data->pdev->dev, data);
+	if (__ratelimit(&fault_rs))
+		abox_dbg_print_gpr(&data->pdev->dev, data);
+	/* Calliope retries the access for ever, so stop it */
+	abox_cpu_enable(false);
 	return 0;
 }
 
@@ -3280,7 +3287,9 @@ static int abox_qos_vote_update(struct device *dev,
 	if (vote->value == value)
 		return 0;
 
-	if (vote->clk)
+	if (vote == &abox_qos_mif && vote->clk)
+		ret = clk_set_min_rate(vote->clk, (unsigned long)value * 1000);
+	else if (vote->clk)
 		ret = clk_set_rate(vote->clk, (unsigned long)value * 1000);
 	else if (vote->active)
 		ret = freq_qos_update_request(&vote->freq_req, value);
@@ -4720,64 +4729,10 @@ static void abox_boot_done(struct device *dev, unsigned int version)
 	wake_up(&data->ipc_wait_queue);
 }
 
-static void abox_trace_speaker_pipeline(struct abox_data *data)
-{
-	struct device *dev = &data->pdev->dev;
-	struct platform_device *pdev;
-	struct abox_platform_data *platform_data;
-	void __iomem *sfr = data->sfr_base;
-	unsigned int id;
-
-	if (!IS_ENABLED(CONFIG_SOC_EXYNOS9810))
-		return;
-
-	pdev = data->pdev_rdma[7];
-	if (pdev) {
-		platform_data = platform_get_drvdata(pdev);
-		if (platform_data && platform_data->substream)
-			abox_rdma_trace_state(&pdev->dev, platform_data,
-					      platform_data->substream,
-					      "RDMA0-eighth");
-	}
-
-	for (id = 0; id <= 4; id += 4) {
-		pdev = data->pdev_wdma[id];
-		if (!pdev)
-			continue;
-
-		platform_data = platform_get_drvdata(pdev);
-		if (platform_data && platform_data->substream)
-			abox_wdma_trace_state(&pdev->dev, platform_data,
-					      platform_data->substream,
-					      "RDMA0-eighth");
-	}
-
-	dev_info(dev,
-		 "E981D: speaker pipeline route=%#x/%#x/%#x spus=%#x/%#x spum=%#x/%#x\n",
-		 readl(sfr + ABOX_ROUTE_CTRL0),
-		 readl(sfr + ABOX_ROUTE_CTRL1),
-		 readl(sfr + ABOX_ROUTE_CTRL2),
-		 readl(sfr + ABOX_SPUS_CTRL0),
-		 readl(sfr + ABOX_SPUS_CTRL1),
-		 readl(sfr + ABOX_SPUM_CTRL0),
-		 readl(sfr + ABOX_SPUM_CTRL1));
-	dev_info(dev,
-		 "E981D: speaker pipeline sifs=%#x/%#x uaif0=%#x/%#x/%#x uaif1=%#x/%#x/%#x\n",
-		 readl(sfr + ABOX_SPUS_CTRL_SIFS_CNT0),
-		 readl(sfr + ABOX_SPUS_CTRL_SIFS_CNT1),
-		 readl(sfr + ABOX_UAIF_CTRL0(0)),
-		 readl(sfr + ABOX_UAIF_CTRL1(0)),
-		 readl(sfr + ABOX_UAIF_STATUS(0)),
-		 readl(sfr + ABOX_UAIF_CTRL0(1)),
-		 readl(sfr + ABOX_UAIF_CTRL1(1)),
-		 readl(sfr + ABOX_UAIF_STATUS(1)));
-}
-
 static irqreturn_t abox_dma_irq_handler(int irq, struct abox_data *data)
 {
 	struct device *dev = &data->pdev->dev;
 	int id;
-	int events;
 	bool playback;
 	struct platform_device **pdev_dma;
 	struct abox_platform_data *platform_data;
@@ -4831,19 +4786,6 @@ static irqreturn_t abox_dma_irq_handler(int irq, struct abox_data *data)
 	}
 
 	platform_data->pointer = 0;
-	events = atomic_inc_return(&platform_data->pointer_events);
-	if (playback && READ_ONCE(platform_data->playback_trace_active) &&
-	    !xchg(&platform_data->playback_trace_pointer, true))
-		abox_rdma_trace_state(&pdev_dma[id]->dev, platform_data,
-				      platform_data->substream, "first-irq");
-
-	/* Allow the internal speaker graph several periods to fill. */
-	if (playback && id == 0 && events == 8 &&
-	    READ_ONCE(platform_data->playback_trace_active)) {
-		abox_rdma_trace_state(&pdev_dma[id]->dev, platform_data,
-				      platform_data->substream, "eighth-irq");
-		abox_trace_speaker_pipeline(data);
-	}
 	snd_pcm_period_elapsed(platform_data->substream);
 
 	return IRQ_HANDLED;
@@ -4869,6 +4811,9 @@ static irqreturn_t abox_registered_ipc_handler(struct device *dev,
 
 	return ret;
 }
+
+/* one dump a minute of a crashed Calliope */
+static DEFINE_RATELIMIT_STATE(abort_rs, 60 * HZ, 1);
 
 static void abox_system_ipc_handler(struct device *dev,
 		struct abox_data *data, ABOX_IPC_MSG *msg)
@@ -4985,6 +4930,13 @@ static void abox_system_ipc_handler(struct device *dev,
 			type = "unknown error";
 			break;
 		}
+		/*
+		 * A crashed Calliope can report without end, and dumping its
+		 * state from here each time locks up the CPU.
+		 */
+		if (!__ratelimit(&abort_rs))
+			break;
+
 		dev_err(dev, "%s(%08X, %08X, %08X) is reported from calliope\n",
 				type, system_msg->param1, system_msg->param2,
 				system_msg->param3);
@@ -5018,6 +4970,10 @@ static void abox_system_ipc_handler(struct device *dev,
 			break;
 		}
 		abox_failsafe_report(dev);
+		/* a core that took an abort goes on reporting it for ever */
+		if (system_msg->param1 == 1 || system_msg->param1 == 2 ||
+		    system_msg->param1 == 5)
+			abox_cpu_enable(false);
 		break;
 	}
 	default:
@@ -5051,13 +5007,6 @@ static void abox_playback_ipc_handler(struct device *dev,
 	switch (pcmtask_msg->msgtype) {
 	case PCM_PLTDAI_POINTER:
 		platform_data->pointer = pcmtask_msg->param.pointer;
-		atomic_inc(&platform_data->pointer_events);
-		if (READ_ONCE(platform_data->playback_trace_active) &&
-		    !xchg(&platform_data->playback_trace_pointer, true))
-			dev_info(dev,
-				 "E981D: RDMA%d first pointer=%#x status=%#x\n",
-				 id, pcmtask_msg->param.pointer,
-				 readl(platform_data->sfr_base + ABOX_RDMA_STATUS));
 		snd_pcm_period_elapsed(platform_data->substream);
 		break;
 	case PCM_PLTDAI_ACK:
@@ -5460,15 +5409,19 @@ static int abox_download_firmware(struct platform_device *pdev)
 	dev_info(dev, "%s\n", __func__);
 
 	if (unlikely(!data->firmware_sram)) {
-		request_firmware_nowait(THIS_MODULE,
-			FW_ACTION_UEVENT,
-			"calliope_sram.bin",
-			dev,
-			GFP_KERNEL,
-			pdev,
-			abox_complete_sram_firmware_request);
-		dev_warn(dev, "SRAM firmware downloading is deferred\n");
-		return -EAGAIN;
+		const struct firmware *fw;
+
+		/*
+		 * The firmware is on the vendor partition, which is not there
+		 * yet at probe. Load it on the first boot that can, and carry
+		 * that boot on: waiting for an asynchronous load would leave
+		 * the DSP stopped until something enables it again.
+		 */
+		if (request_firmware_direct(&fw, "calliope_sram.bin", dev)) {
+			dev_warn(dev, "SRAM firmware is not available yet\n");
+			return -EAGAIN;
+		}
+		abox_complete_sram_firmware_request(fw, pdev);
 	}
 	memcpy_toio(data->sram_base, data->firmware_sram->data,
 			data->firmware_sram->size);
@@ -6143,6 +6096,13 @@ static int abox_pm_notifier(struct notifier_block *nb,
 			}
 			abox_cpu_gear_barrier(data);
 			flush_workqueue(data->ipc_workqueue);
+			/*
+			 * While Calliope is kept resident there is nothing to
+			 * power off, and asking would only veto the suspend.
+			 */
+			if (IS_ENABLED(CONFIG_SOC_EXYNOS9810) &&
+			    abox_pd_stays_on(dev))
+				break;
 			ret = pm_runtime_suspend(dev);
 			if (ret < 0) {
 				dev_info(dev, "runtime suspend: %d\n", ret);
@@ -6683,6 +6643,8 @@ static struct platform_driver samsung_abox_driver = {
 		.owner = THIS_MODULE,
 		.of_match_table = of_match_ptr(samsung_abox_match),
 		.pm = &samsung_abox_pm,
+		/* its work items and child devices do not survive a detach by hand */
+		.suppress_bind_attrs = true,
 	},
 };
 
