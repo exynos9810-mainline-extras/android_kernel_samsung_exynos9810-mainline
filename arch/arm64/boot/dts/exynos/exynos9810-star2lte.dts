@@ -1557,6 +1557,48 @@
 		cirrus,dmic-ref = <0 1 1 1>;
 		cirrus,inmode = <2 2 0 0 2 2 1 1>;
 		cirrus,out-mono = <0 0 1 0 0 0>;
+		cirrus,gpsw = <3 0>;
+
+		/* The 3.5 mm jack, on the codec's second headphone output */
+		cirrus,accdet {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			acc@2 {
+				reg = <2>;
+				cirrus,init-delay-ms = <30>;
+				cirrus,jd-use-jd2;
+				cirrus,jd-wake-time = <5000>;
+				cirrus,hs-mic = <1>;
+
+				cirrus,micd-bias-start-time = <1>;
+				cirrus,micd-rate = <7>;
+				cirrus,micd-dbtime = <1>;
+				cirrus,micd-detect-debounce-ms = <300>;
+				cirrus,micd-timeout-ms = <1000>;
+				cirrus,micd-clamp-mode = <8>;
+				cirrus,micd-force-micbias;
+				cirrus,micd-software-compare;
+				cirrus,micd-open-circuit-declare = <1>;
+				cirrus,micd-configs = <0 1 4 0 1>;
+				/* ohms, then the key a button of that value sends */
+				cirrus,micd-ranges = <
+					116 KEY_MEDIA
+					173 KEY_VOICECOMMAND
+					321 KEY_VOLUMEUP
+					752 KEY_VOLUMEDOWN
+					1257 KEY_SEARCH
+				>;
+
+				cirrus,hpd-pins = <2 5 0 0>;
+				cirrus,hpdet-short-circuit-imp = <2>;
+				cirrus,hpdet-ext-res = <3300>;
+
+				cirrus,moisture-pin = <7>;
+				cirrus,moisture-imp = <2000>;
+				cirrus,moisture-debounce = <100>;
+			};
+		};
 
 		micvdd {
 			regulator-min-microvolt = <3000000>;
