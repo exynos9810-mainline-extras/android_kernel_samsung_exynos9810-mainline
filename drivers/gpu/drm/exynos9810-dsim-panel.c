@@ -46,7 +46,7 @@
 #define EXYNOS9810_DSIM_READ_RETRIES		5
 #define EXYNOS9810_DSIM_RX_ERROR_MASK		0x3f3f
 
-#define EXYNOS9810_STAR_DEFAULT_BRIGHTNESS	128
+#define EXYNOS9810_STAR_DEFAULT_BRIGHTNESS	380	/* about 150 nits */
 /* the vendor's "adaptive" mode, which it applies from boot */
 #define EXYNOS9810_STAR_DEFAULT_COLOR_MODE	4
 #define EXYNOS9810_STAR_GREENFIX_FRAME_US	16700
@@ -601,7 +601,7 @@ exynos9810_panel_register_backlight(struct exynos9810_panel *pan)
 		.type = BACKLIGHT_RAW,
 		.brightness = EXYNOS9810_STAR_DEFAULT_BRIGHTNESS,
 		.max_brightness = EXYNOS9810_STAR_MAX_BRIGHTNESS,
-		.scale = BACKLIGHT_SCALE_NON_LINEAR,
+		.scale = BACKLIGHT_SCALE_LINEAR,
 	};
 
 	if (!pan->panel.calibrated)
