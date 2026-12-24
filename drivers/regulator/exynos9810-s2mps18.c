@@ -9,13 +9,18 @@
  * operating mode in [7:6] and, for LDOs, the voltage in [5:0]; BUCKs have a separate
  * 8 bit output voltage register.
  */
+#include <linux/cleanup.h>
+#include <linux/debugfs.h>
+#include <linux/delay.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 #include <linux/regulator/driver.h>
 #include <linux/regulator/machine.h>
 #include <linux/regulator/of_regulator.h>
+#include <linux/seq_file.h>
 #include <linux/soc/samsung/exynos9810-acpm.h>
 
 /* ACPM "pmic" selector (the vendor driver's I2C_ADDR_*) */
@@ -121,6 +126,7 @@ struct s2mps18 {
 	unsigned int channel;
 	struct regmap *regmap;
 	bool g3d_en;
+	struct mutex meter_lock;
 
 	struct regulator_desc desc[ARRAY_SIZE(s2mps18_regs)];
 	/* the "on" mode written by enable(): normal unless the board asks for another */
@@ -264,6 +270,154 @@ static void s2mps18_init_desc(struct s2mps18 *p, int i)
 	p->opmode[i] = S2MPS18_MODE_ON;
 }
 
+/*
+ * Power meter. The PMIC averages the current and the power of up to eight of its rails
+ * at a time (the vendor driver's s2mps18_powermeter.c). Reading debugfs
+ * s2mps18_power_meter sweeps all rails, eight per averaging window, which takes about
+ * 20 seconds.
+ */
+#define S2MPS18_REG_ADC_CTRL1		0xcf
+#define S2MPS18_REG_ADC_CTRL2		0xd0
+#define S2MPS18_REG_ADC_CTRL3		0xd1
+#define S2MPS18_REG_ADC_DATA		0xd2
+
+#define ADC_CTRL1_2048_SAMPLES		0x28	/* about 2 s */
+#define ADC_CTRL2_ASYNCRD		BIT(7)
+#define ADC_CTRL3_EN			BIT(7)
+#define ADC_CTRL3_PAGE			(0x3 << 4)
+#define ADC_CTRL3_PAGE_CURRENT		(0x0 << 4)
+#define ADC_CTRL3_PAGE_POWER		(0x1 << 4)
+#define ADC_CTRL3_PAGE_CHANNEL		(0x2 << 4)
+#define ADC_CTRL3_PTR			0x0f
+
+#define ADC_CHANNELS			8
+#define ADC_BUCKS			14
+#define ADC_LDOS			45
+#define ADC_RAILS			(ADC_BUCKS + ADC_LDOS)
+/* what the channel registers call a rail: BUCKn is n, LDOn is 0x40 + n */
+#define ADC_LDO_BASE			0x40
+
+/* uA per count of the current reading */
+static const u16 s2mps18_buck_ua[ADC_BUCKS] = {
+	15625, 46875, 15625, 15625, 31250, 31250, 15625,
+	15625, 15625, 15625, 15625, 15625, 15625, 15625,
+};
+
+static const u16 s2mps18_ldo_ua[ADC_LDOS] = {
+	2637, 2637, 2637, 3516, 1758, 2637, 1758,  879,  879, 1758,  879, 1758,  879,  879,  879,
+	 879,  879,  879,  879,  879,  879,  879, 1758, 2637, 3516, 1758,  879,  879, 1758, 3516,
+	4688, 1758, 2637, 3516,  879, 1758, 1758,  879, 1758,  879, 2637, 1758, 2637,  879, 1758,
+};
+
+/* tenths of a uW per count of the power reading */
+static const u16 s2mps18_buck_duw[ADC_BUCKS] = {
+	977, 2930, 977, 977, 1953, 1953, 977, 977, 977, 977, 977, 977, 1953, 977,
+};
+
+static const u16 s2mps18_ldo_duw[ADC_LDOS] = {
+	330, 659, 659, 439, 439, 659, 439, 110, 220, 439, 220, 220, 220, 220, 110,
+	110, 110, 110, 220, 220, 220, 110, 439, 330, 439, 439, 220, 220, 439, 439,
+	1172, 439, 659, 439, 220, 439, 439, 220, 220, 220, 659, 439, 659, 220, 439,
+};
+
+static int s2mps18_meter_select(struct s2mps18 *p, unsigned int page, unsigned int ptr)
+{
+	return regmap_update_bits(p->regmap, S2MPS18_REG_ADC_CTRL3,
+				  ADC_CTRL3_PAGE | ADC_CTRL3_PTR, page | ptr);
+}
+
+static int s2mps18_meter_read_byte(struct s2mps18 *p, unsigned int page, unsigned int ptr,
+				   unsigned int *val)
+{
+	int ret = s2mps18_meter_select(p, page, ptr);
+
+	return ret ?: regmap_read(p->regmap, S2MPS18_REG_ADC_DATA, val);
+}
+
+/* measure ADC_CHANNELS rails, starting at index first, over one averaging window */
+static int s2mps18_meter_window(struct s2mps18 *p, struct seq_file *s, int first)
+{
+	int i, ret;
+
+	ret = regmap_update_bits(p->regmap, S2MPS18_REG_ADC_CTRL3, ADC_CTRL3_EN, 0);
+	for (i = 0; !ret && i < ADC_CHANNELS; i++) {
+		int rail = min(first + i, ADC_RAILS - 1);
+		unsigned int code = rail < ADC_BUCKS ? rail + 1
+					: ADC_LDO_BASE + rail - ADC_BUCKS + 1;
+
+		ret = s2mps18_meter_select(p, ADC_CTRL3_PAGE_CHANNEL, i);
+		if (!ret)
+			ret = regmap_write(p->regmap, S2MPS18_REG_ADC_DATA, code);
+	}
+	if (!ret)
+		ret = regmap_update_bits(p->regmap, S2MPS18_REG_ADC_CTRL3, ADC_CTRL3_EN,
+					 ADC_CTRL3_EN);
+	if (ret)
+		return ret;
+
+	if (msleep_interruptible(2500))
+		return -EINTR;
+
+	/* latch the results */
+	ret = regmap_update_bits(p->regmap, S2MPS18_REG_ADC_CTRL2, ADC_CTRL2_ASYNCRD,
+				 ADC_CTRL2_ASYNCRD);
+	if (ret)
+		return ret;
+	usleep_range(2000, 2100);
+
+	for (i = 0; i < ADC_CHANNELS && first + i < ADC_RAILS; i++) {
+		int rail = first + i;
+		bool buck = rail < ADC_BUCKS;
+		int n = buck ? rail : rail - ADC_BUCKS;
+		unsigned int cur, low, high;
+
+		ret = s2mps18_meter_read_byte(p, ADC_CTRL3_PAGE_CURRENT, i, &cur);
+		if (!ret)
+			ret = s2mps18_meter_read_byte(p, ADC_CTRL3_PAGE_POWER, 2 * i, &low);
+		if (!ret)
+			ret = s2mps18_meter_read_byte(p, ADC_CTRL3_PAGE_POWER, 2 * i + 1,
+						      &high);
+		if (ret)
+			return ret;
+
+		seq_printf(s, "%s%-3d %8u uA %8u uW\n", buck ? "BUCK" : "LDO ", n + 1,
+			   cur * (buck ? s2mps18_buck_ua[n] : s2mps18_ldo_ua[n]),
+			   (high << 8 | low) *
+			   (buck ? s2mps18_buck_duw[n] : s2mps18_ldo_duw[n]) / 10);
+	}
+	return 0;
+}
+
+static int s2mps18_meter_show(struct seq_file *s, void *unused)
+{
+	struct s2mps18 *p = s->private;
+	int first, ret;
+
+	guard(mutex)(&p->meter_lock);
+
+	ret = regmap_write(p->regmap, S2MPS18_REG_ADC_CTRL1, ADC_CTRL1_2048_SAMPLES);
+	for (first = 0; !ret && first < ADC_RAILS; first += ADC_CHANNELS)
+		ret = s2mps18_meter_window(p, s, first);
+
+	/* the meter draws power itself: leave it off */
+	regmap_update_bits(p->regmap, S2MPS18_REG_ADC_CTRL3, ADC_CTRL3_EN, 0);
+	return ret;
+}
+
+static int s2mps18_meter_open(struct inode *inode, struct file *file)
+{
+	/* big enough that seq_file never has to repeat the sweep for more room */
+	return single_open_size(file, s2mps18_meter_show, inode->i_private, 4096);
+}
+
+static const struct file_operations s2mps18_meter_fops = {
+	.owner		= THIS_MODULE,
+	.open		= s2mps18_meter_open,
+	.read		= seq_read,
+	.llseek		= seq_lseek,
+	.release	= single_release,
+};
+
 static int s2mps18_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -319,6 +473,11 @@ static int s2mps18_probe(struct platform_device *pdev)
 			return dev_err_probe(dev, PTR_ERR(rdev), "%s\n", p->desc[i].name);
 		}
 	}
+
+	ret = devm_mutex_init(dev, &p->meter_lock);
+	if (ret)
+		return ret;
+	debugfs_create_file("s2mps18_power_meter", 0400, NULL, p, &s2mps18_meter_fops);
 	return 0;
 }
 
