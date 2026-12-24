@@ -485,7 +485,7 @@ int mag_open_hwoffset(struct ssp_data *data)
 	struct file *cal_filp = NULL;
 
 
-	cal_filp = filp_open(MAG_HW_OFFSET_FILE_PATH, O_RDONLY, 0);
+	cal_filp = ssp_filp_open(MAG_HW_OFFSET_FILE_PATH, O_RDONLY, 0);
 	if (IS_ERR(cal_filp)) {
 		pr_err("[SSP] %s: filp_open failed\n", __func__);
 		iRet = PTR_ERR(cal_filp);
@@ -528,7 +528,7 @@ int mag_store_hwoffset(struct ssp_data *data)
 		return ERROR;
 	}
 
-	cal_filp = filp_open(MAG_HW_OFFSET_FILE_PATH,
+	cal_filp = ssp_filp_open(MAG_HW_OFFSET_FILE_PATH,
 		O_CREAT | O_TRUNC | O_WRONLY, 0660);
 	if (IS_ERR(cal_filp)) {
 		pr_err("[SSP]: %s - Can't open hw_offset file\n",
@@ -816,7 +816,7 @@ int load_magnetic_cal_param_from_nvm(u8 *data, u8 length)
 	struct file *cal_filp = NULL;
 
 
-	cal_filp = filp_open(MAG_CAL_PARAM_FILE_PATH, O_CREAT | O_RDONLY | O_NOFOLLOW | O_NONBLOCK, 0660);
+	cal_filp = ssp_filp_open(MAG_CAL_PARAM_FILE_PATH, O_CREAT | O_RDONLY | O_NOFOLLOW | O_NONBLOCK, 0660);
 	if (IS_ERR(cal_filp)) {
 		pr_err("[SSP] %s: filp_open failed\n", __func__);
 		iRet = PTR_ERR(cal_filp);
@@ -918,7 +918,7 @@ int save_magnetic_cal_param_to_nvm(struct ssp_data *data, char *pchRcvDataFrame,
 	}
 
 
-	cal_filp = filp_open(MAG_CAL_PARAM_FILE_PATH, O_CREAT | O_RDWR | O_NOFOLLOW | O_NONBLOCK, 0660);
+	cal_filp = ssp_filp_open(MAG_CAL_PARAM_FILE_PATH, O_CREAT | O_RDWR | O_NOFOLLOW | O_NONBLOCK, 0660);
 	if (IS_ERR(cal_filp)) {
 		iRet = PTR_ERR(cal_filp);
 		pr_err("[SSP]: %s - Can't open mag cal file err(%d)\n", __func__, iRet);

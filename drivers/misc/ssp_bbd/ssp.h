@@ -16,6 +16,9 @@
 #ifndef __SSP_PRJ_H__
 #define __SSP_PRJ_H__
 
+#include <linux/fs.h>
+#include <linux/fs_struct.h>
+#include <linux/sched.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/i2c.h>
@@ -1162,5 +1165,20 @@ void ssp_reset_work_func(struct work_struct *work);
 void set_AccelCalibrationInfoData(char *pchRcvDataFrame, int *iDataIdx);
 void set_GyroCalibrationInfoData(char *pchRcvDataFrame, int *iDataIdx);
 int send_vdis_flag(struct ssp_data *data, bool bFlag);
+
+/*
+ * The calibration the hub needs at start-up is in files under /efs. Kernel threads resolve
+ * paths in the boot ramfs, where /efs does not exist, so open them as userspace sees them.
+ */
+static inline struct file *ssp_filp_open(const char *path, int flags, umode_t mode)
+{
+	struct file *filp = ERR_PTR(-ENOENT);
+
+	if (!(current->flags & PF_KTHREAD))
+		return filp_open(path, flags, mode);
+	scoped_with_init_fs()
+		filp = filp_open(path, flags, mode);
+	return filp;
+}
 
 #endif

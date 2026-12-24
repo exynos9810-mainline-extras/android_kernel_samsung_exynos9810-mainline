@@ -75,7 +75,7 @@ int gyro_open_calibration(struct ssp_data *data)
 	struct file *cal_filp = NULL;
 
 
-	cal_filp = filp_open(CALIBRATION_FILE_PATH, O_RDONLY | O_NOFOLLOW | O_NONBLOCK, 0660);
+	cal_filp = ssp_filp_open(CALIBRATION_FILE_PATH, O_RDONLY | O_NOFOLLOW | O_NONBLOCK, 0660);
 	if (IS_ERR(cal_filp)) {
 		iRet = PTR_ERR(cal_filp);
 
@@ -114,7 +114,7 @@ int save_gyro_caldata(struct ssp_data *data, s32 *iCalData)
 		data->gyrocal.x, data->gyrocal.y, data->gyrocal.z);
 
 
-	cal_filp = filp_open(CALIBRATION_FILE_PATH, O_CREAT | O_RDWR | O_NOFOLLOW | O_NONBLOCK, 0660);
+	cal_filp = ssp_filp_open(CALIBRATION_FILE_PATH, O_CREAT | O_RDWR | O_NOFOLLOW | O_NONBLOCK, 0660);
 	if (IS_ERR(cal_filp)) {
 		pr_err("[SSP]: %s - Can't open calibration file\n", __func__);
 		iRet = PTR_ERR(cal_filp);

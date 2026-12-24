@@ -67,7 +67,7 @@ int light_corloid_read_colorid(void)
 
 	//read current colorid
 
-	colorid_filp = filp_open(COLOR_ID_PATH, O_RDONLY, 0660);
+	colorid_filp = ssp_filp_open(COLOR_ID_PATH, O_RDONLY, 0660);
 	if (IS_ERR(colorid_filp)) {
 		iRet = PTR_ERR(colorid_filp);
 		pr_err("[SSP] %s - Can't open colorid file %d\n",
@@ -112,7 +112,7 @@ int light_colorid_read_efs_version(char buf[], int buf_length)
 	memset(buf, 0, sizeof(char)*buf_length);
 
 
-	version_filp = filp_open(VERSION_FILE_NAME, O_RDONLY, 0660);
+	version_filp = ssp_filp_open(VERSION_FILE_NAME, O_RDONLY, 0660);
 
 	if (IS_ERR(version_filp)) {
 		iRet = PTR_ERR(version_filp);
@@ -143,7 +143,7 @@ int light_colorid_write_efs_version(int version, char *color_ids)
 
 	snprintf(file_contents, sizeof(file_contents), "%d.%s", version, color_ids);
 
-	version_filp = filp_open(VERSION_FILE_NAME,
+	version_filp = ssp_filp_open(VERSION_FILE_NAME,
 			O_CREAT | O_TRUNC | O_WRONLY | O_SYNC, 0660);
 
 	if (IS_ERR(version_filp)) {
@@ -219,7 +219,7 @@ int light_colorid_write_predefined_file(int color_id, int coef[], int thresh[], 
 	snprintf(file_contents, sizeof(file_contents), "%d,%d,%d,%d,%d,%d,%d,%u,%u,%u,%d",
 		coef[4], coef[0], coef[1], coef[2], coef[3], coef[5], coef[6], thresh[0], thresh[1], thresh_alert, crc);
 
-	coef_filp = filp_open(file_name,
+	coef_filp = ssp_filp_open(file_name,
 			O_CREAT | O_TRUNC | O_WRONLY | O_SYNC, 0660);
 
 	if (IS_ERR(coef_filp)) {
@@ -252,7 +252,7 @@ int light_colorid_read_predefined_file(int color_id, int coef[], unsigned int th
 
 	snprintf(file_name, sizeof(file_name), "%s%d", PREDEFINED_FILE_NAME, color_id);
 
-	coef_filp = filp_open(file_name, O_RDONLY, 0660);
+	coef_filp = ssp_filp_open(file_name, O_RDONLY, 0660);
 
 	if (IS_ERR(coef_filp)) {
 		pr_err("[SSP] %s - Can't open coef file %d\n", __func__, color_id);
@@ -612,7 +612,7 @@ ssize_t light_hiddenhole_write_all_data_store(struct device *dev,
 	snprintf(file_contents, sizeof(file_contents), "%d,%d,%d,%d,%d,%d,%d,%u,%u,%u,%d",
 		coef[4], coef[0], coef[1], coef[2], coef[3], coef[5], coef[6], thresh[0], thresh[1], thresh_alert, crc);
 
-	coef_filp = filp_open(file_name,
+	coef_filp = ssp_filp_open(file_name,
 			O_CREAT | O_TRUNC | O_WRONLY | O_SYNC, 0660);
 
 	if (IS_ERR(coef_filp)) {
@@ -651,7 +651,7 @@ ssize_t  light_hiddendhole_is_exist_efs_show(struct device *dev,
 
 		snprintf(file_name, sizeof(file_name), "%s%d", PREDEFINED_FILE_NAME, colorid);
 
-		coef_filp = filp_open(file_name, O_RDONLY, 0660);
+		coef_filp = ssp_filp_open(file_name, O_RDONLY, 0660);
 
 		if (IS_ERR(coef_filp)) {
 			pr_err("[SSP] %s - Can't open coef file %d\n", __func__, colorid);
