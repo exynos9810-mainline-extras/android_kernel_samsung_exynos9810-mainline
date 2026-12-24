@@ -19,7 +19,7 @@
 
 #define DRV_NAME			"exynos-clkout"
 
-#define EXYNOS_CLKOUT_NR_CLKS		1
+#define EXYNOS_CLKOUT_NR_CLKS		2
 #define EXYNOS_CLKOUT_PARENTS		32
 
 #define EXYNOS_PMU_DEBUG_REG		0xa00
@@ -27,19 +27,36 @@
 #define EXYNOS_CLKOUT_MUX_SHIFT		8
 #define EXYNOS4_CLKOUT_MUX_MASK		0xf
 #define EXYNOS5_CLKOUT_MUX_MASK		0x1f
+/* CLKOUT1 of Exynos9810, wired to the NFC controller on Galaxy S9 */
+#define EXYNOS9810_CLKOUT1_REG		0xa0c
+/*
+ * CLKOUT0 of the same SoC, wired to the audio codec as its master clock. The
+ * oscillator is source 1 on this output and source 0 on CLKOUT1.
+ */
+#define EXYNOS9810_CLKOUT0_REG		0xa00
+#define EXYNOS9810_CLKOUT0_TCXO		1
+#define EXYNOS9810_CLKOUT_MUX_MASK	0x3f
 
 struct exynos_clkout {
 	struct clk_gate gate;
 	struct clk_mux mux;
+	struct clk_gate aux_gate;
+	struct clk_mux aux_mux;
 	spinlock_t slock;
 	void __iomem *reg;
 	struct device_node *np;
 	u32 pmu_debug_save;
+	u32 reg_offset;
+	u32 aux_reg_offset;
+	u32 aux_save;
 	struct clk_hw_onecell_data data;
 };
 
 struct exynos_clkout_variant {
 	u32 mux_mask;
+	u32 reg;	/* offset in the PMU, 0: EXYNOS_PMU_DEBUG_REG */
+	u32 aux_reg;	/* offset of a second output, 0: there is none */
+	u32 aux_sel;	/* source the second output is set to */
 };
 
 static const struct exynos_clkout_variant exynos_clkout_exynos4 = {
@@ -48,6 +65,13 @@ static const struct exynos_clkout_variant exynos_clkout_exynos4 = {
 
 static const struct exynos_clkout_variant exynos_clkout_exynos5 = {
 	.mux_mask	= EXYNOS5_CLKOUT_MUX_MASK,
+};
+
+static const struct exynos_clkout_variant exynos_clkout_exynos9810 = {
+	.mux_mask	= EXYNOS9810_CLKOUT_MUX_MASK,
+	.reg		= EXYNOS9810_CLKOUT1_REG,
+	.aux_reg	= EXYNOS9810_CLKOUT0_REG,
+	.aux_sel	= EXYNOS9810_CLKOUT0_TCXO,
 };
 
 static const struct of_device_id exynos_clkout_ids[] = {
@@ -75,6 +99,9 @@ static const struct of_device_id exynos_clkout_ids[] = {
 	}, {
 		.compatible = "samsung,exynos5433-pmu",
 		.data = &exynos_clkout_exynos5,
+	}, {
+		.compatible = "samsung,exynos9810-pmu",
+		.data = &exynos_clkout_exynos9810,
 	}, { }
 };
 
@@ -82,14 +109,14 @@ static const struct of_device_id exynos_clkout_ids[] = {
  * Device will be instantiated as child of PMU device without its own
  * device node.  Therefore match compatibles against parent.
  */
-static int exynos_clkout_match_parent_dev(struct device *dev, u32 *mux_mask)
+static const struct exynos_clkout_variant *
+exynos_clkout_match_parent_dev(struct device *dev)
 {
-	const struct exynos_clkout_variant *variant;
 	const struct of_device_id *match;
 
 	if (!dev->parent) {
 		dev_err(dev, "not instantiated from MFD\n");
-		return -EINVAL;
+		return ERR_PTR(-EINVAL);
 	}
 
 	/*
@@ -100,22 +127,18 @@ static int exynos_clkout_match_parent_dev(struct device *dev, u32 *mux_mask)
 	match = of_match_device(exynos_clkout_ids, dev->parent);
 	if (!match) {
 		dev_err(dev, "cannot match parent device\n");
-		return -EINVAL;
+		return ERR_PTR(-EINVAL);
 	}
-	variant = match->data;
-
-	*mux_mask = variant->mux_mask;
-
-	return 0;
+	return match->data;
 }
 
 static int exynos_clkout_probe(struct platform_device *pdev)
 {
 	const char *parent_names[EXYNOS_CLKOUT_PARENTS];
 	struct clk *parents[EXYNOS_CLKOUT_PARENTS];
+	const struct exynos_clkout_variant *variant;
 	struct exynos_clkout *clkout;
 	int parent_count, ret, i;
-	u32 mux_mask;
 
 	clkout = devm_kzalloc(&pdev->dev,
 			      struct_size(clkout, data.hws, EXYNOS_CLKOUT_NR_CLKS),
@@ -123,9 +146,12 @@ static int exynos_clkout_probe(struct platform_device *pdev)
 	if (!clkout)
 		return -ENOMEM;
 
-	ret = exynos_clkout_match_parent_dev(&pdev->dev, &mux_mask);
-	if (ret)
-		return ret;
+	variant = exynos_clkout_match_parent_dev(&pdev->dev);
+	if (IS_ERR(variant))
+		return PTR_ERR(variant);
+
+	clkout->reg_offset = variant->reg ?: EXYNOS_PMU_DEBUG_REG;
+	clkout->aux_reg_offset = variant->aux_reg;
 
 	clkout->np = pdev->dev.of_node;
 	if (!clkout->np) {
@@ -164,17 +190,17 @@ static int exynos_clkout_probe(struct platform_device *pdev)
 		goto clks_put;
 	}
 
-	clkout->gate.reg = clkout->reg + EXYNOS_PMU_DEBUG_REG;
+	clkout->gate.reg = clkout->reg + clkout->reg_offset;
 	clkout->gate.bit_idx = EXYNOS_CLKOUT_DISABLE_SHIFT;
 	clkout->gate.flags = CLK_GATE_SET_TO_DISABLE;
 	clkout->gate.lock = &clkout->slock;
 
-	clkout->mux.reg = clkout->reg + EXYNOS_PMU_DEBUG_REG;
-	clkout->mux.mask = mux_mask;
+	clkout->mux.reg = clkout->reg + clkout->reg_offset;
+	clkout->mux.mask = variant->mux_mask;
 	clkout->mux.shift = EXYNOS_CLKOUT_MUX_SHIFT;
 	clkout->mux.lock = &clkout->slock;
 
-	clkout->data.num = EXYNOS_CLKOUT_NR_CLKS;
+	clkout->data.num = clkout->aux_reg_offset ? EXYNOS_CLKOUT_NR_CLKS : 1;
 	clkout->data.hws[0] = clk_hw_register_composite(NULL, "clkout",
 				parent_names, parent_count, &clkout->mux.hw,
 				&clk_mux_ops, NULL, NULL, &clkout->gate.hw,
@@ -185,12 +211,41 @@ static int exynos_clkout_probe(struct platform_device *pdev)
 		goto err_unmap;
 	}
 
+	if (clkout->aux_reg_offset) {
+		void __iomem *reg = clkout->reg + clkout->aux_reg_offset;
+		u32 val;
+
+		val = readl(reg);
+		val &= ~(variant->mux_mask << EXYNOS_CLKOUT_MUX_SHIFT);
+		val |= variant->aux_sel << EXYNOS_CLKOUT_MUX_SHIFT;
+		writel(val, reg);
+
+		clkout->aux_gate = clkout->gate;
+		clkout->aux_gate.reg = reg;
+		clkout->aux_mux = clkout->mux;
+		clkout->aux_mux.reg = reg;
+
+		clkout->data.hws[1] = clk_hw_register_composite(NULL, "clkout_aux",
+					parent_names, parent_count,
+					&clkout->aux_mux.hw, &clk_mux_ops,
+					NULL, NULL, &clkout->aux_gate.hw,
+					&clk_gate_ops, CLK_SET_RATE_PARENT
+					| CLK_SET_RATE_NO_REPARENT);
+		if (IS_ERR(clkout->data.hws[1])) {
+			ret = PTR_ERR(clkout->data.hws[1]);
+			goto err_clk_unreg;
+		}
+	}
+
 	ret = of_clk_add_hw_provider(clkout->np, of_clk_hw_onecell_get, &clkout->data);
 	if (ret)
-		goto err_clk_unreg;
+		goto err_aux_unreg;
 
 	return 0;
 
+err_aux_unreg:
+	if (clkout->aux_reg_offset)
+		clk_hw_unregister(clkout->data.hws[1]);
 err_clk_unreg:
 	clk_hw_unregister(clkout->data.hws[0]);
 err_unmap:
@@ -210,6 +265,8 @@ static void exynos_clkout_remove(struct platform_device *pdev)
 	struct exynos_clkout *clkout = platform_get_drvdata(pdev);
 
 	of_clk_del_provider(clkout->np);
+	if (clkout->aux_reg_offset)
+		clk_hw_unregister(clkout->data.hws[1]);
 	clk_hw_unregister(clkout->data.hws[0]);
 	iounmap(clkout->reg);
 }
@@ -218,7 +275,9 @@ static int __maybe_unused exynos_clkout_suspend(struct device *dev)
 {
 	struct exynos_clkout *clkout = dev_get_drvdata(dev);
 
-	clkout->pmu_debug_save = readl(clkout->reg + EXYNOS_PMU_DEBUG_REG);
+	clkout->pmu_debug_save = readl(clkout->reg + clkout->reg_offset);
+	if (clkout->aux_reg_offset)
+		clkout->aux_save = readl(clkout->reg + clkout->aux_reg_offset);
 
 	return 0;
 }
@@ -227,7 +286,9 @@ static int __maybe_unused exynos_clkout_resume(struct device *dev)
 {
 	struct exynos_clkout *clkout = dev_get_drvdata(dev);
 
-	writel(clkout->pmu_debug_save, clkout->reg + EXYNOS_PMU_DEBUG_REG);
+	writel(clkout->pmu_debug_save, clkout->reg + clkout->reg_offset);
+	if (clkout->aux_reg_offset)
+		writel(clkout->aux_save, clkout->reg + clkout->aux_reg_offset);
 
 	return 0;
 }
