@@ -14,9 +14,11 @@
 #include <linux/module.h>
 #include <linux/slab.h>
 #include <linux/i2c.h>
+#include <linux/iio/consumer.h>
 #include <linux/delay.h>
 #include <linux/interrupt.h>
 #include <linux/platform_device.h>
+#include <linux/property.h>
 #include <linux/pm.h>
 #include <linux/power_supply.h>
 #include <linux/power/max17042_battery.h>
@@ -94,6 +96,10 @@ struct max17042_chip {
 	int    vmax;	/* in millivolts */
 	int    temp_min;	/* in tenths of degree Celsius */
 	int    temp_max;	/* in tenths of degree Celsius */
+	/* board thermistor, for gauges whose temperature the host supplies */
+	struct iio_channel *therm;
+	u32    *therm_table;	/* (millicelsius, ADC value) pairs */
+	int    therm_points;
 };
 
 static enum power_supply_property max17042_battery_props[] = {
@@ -127,11 +133,96 @@ static enum power_supply_property max17042_battery_props[] = {
 	POWER_SUPPLY_PROP_CURRENT_AVG,
 };
 
+/*
+ * The table is in rising temperature and so falling ADC value, as for
+ * generic-adc-thermal. Readings beyond either end are clamped to it.
+ */
+static int max17042_thermistor_temp(struct max17042_chip *chip, int raw)
+{
+	const u32 *t = chip->therm_table;
+	int i, hi_temp, hi_adc, lo_temp, lo_adc;
+
+	for (i = 0; i < chip->therm_points; i++)
+		if (raw >= (int)t[2 * i + 1])
+			break;
+
+	if (i == 0)
+		return (int)t[0];
+	if (i == chip->therm_points)
+		return (int)t[2 * (i - 1)];
+
+	lo_temp = (int)t[2 * (i - 1)];
+	lo_adc = (int)t[2 * (i - 1) + 1];
+	hi_temp = (int)t[2 * i];
+	hi_adc = (int)t[2 * i + 1];
+
+	return lo_temp + mult_frac(hi_temp - lo_temp, lo_adc - raw,
+				   lo_adc - hi_adc);
+}
+
+static int max17042_read_thermistor(struct max17042_chip *chip, int *temp)
+{
+	int raw, ret;
+
+	ret = iio_read_channel_raw(chip->therm, &raw);
+	if (ret < 0)
+		return ret;
+
+	/* millicelsius to the deci-centigrade scale */
+	*temp = max17042_thermistor_temp(chip, raw) / 100;
+
+	/* the gauge compensates its estimate with what it is told here */
+	return regmap_write(chip->regmap, MAX17042_TEMP,
+			    (u16)(*temp * 256 / 10));
+}
+
+static int max17042_init_thermistor(struct max17042_chip *chip)
+{
+	struct device *dev = chip->dev;
+	int n, i, ret;
+
+	if (!IS_REACHABLE(CONFIG_IIO) ||
+	    !device_property_present(dev, "temperature-lookup-table"))
+		return 0;
+
+	n = device_property_count_u32(dev, "temperature-lookup-table");
+	if (n < 4 || n % 2)
+		return dev_err_probe(dev, -EINVAL,
+				     "bad temperature-lookup-table\n");
+
+	chip->therm_table = devm_kcalloc(dev, n, sizeof(*chip->therm_table),
+					 GFP_KERNEL);
+	if (!chip->therm_table)
+		return -ENOMEM;
+
+	ret = device_property_read_u32_array(dev, "temperature-lookup-table",
+					     chip->therm_table, n);
+	if (ret)
+		return ret;
+
+	chip->therm_points = n / 2;
+	for (i = 1; i < chip->therm_points; i++)
+		if (chip->therm_table[2 * i + 1] >=
+		    chip->therm_table[2 * i - 1])
+			return dev_err_probe(dev, -EINVAL,
+					     "temperature-lookup-table is not in falling ADC order\n");
+
+	chip->therm = devm_iio_channel_get(dev, "thermistor");
+	if (IS_ERR(chip->therm))
+		return dev_err_probe(dev, PTR_ERR(chip->therm),
+				     "failed to get the thermistor channel\n");
+
+	return 0;
+}
+
 static int max17042_get_temperature(struct max17042_chip *chip, int *temp)
 {
 	int ret;
 	u32 data;
 	struct regmap *map = chip->regmap;
+
+	if (chip->therm)
+		return max17042_read_thermistor(chip, temp);
 
 	ret = regmap_read(map, MAX17042_TEMP, &data);
 	if (ret < 0)
@@ -1490,6 +1581,10 @@ static int max17042_probe(struct i2c_client *client, struct device *dev, int irq
 			return ret;
 		use_default_config = true;
 	}
+
+	ret = max17042_init_thermistor(chip);
+	if (ret)
+		return ret;
 
 	dev_set_drvdata(dev, chip);
 	psy_cfg.drv_data = chip;
