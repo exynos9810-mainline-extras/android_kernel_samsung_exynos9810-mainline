@@ -284,11 +284,14 @@ struct fimc_is_queue {
 };
 
 struct fimc_is_video_ctx {
+	/* file->private_data points here, the V4L2 core wants a v4l2_fh first */
+	struct v4l2_fh			fh;
 	struct fimc_is_queue		queue;
 	u32				instance;
 	u32				refcount;
 	unsigned long			state;
 	struct list_head		cache_flush_head;
+	spinlock_t			cache_flush_lock;
 
 	void				*device;
 	void				*next_device;
@@ -465,13 +468,48 @@ extern int fimc_is_ssxvc3_video_probe(void *data);
 #endif
 #define CALL_QOPS(q, op, args...)	(((q)->qops->op) ? ((q)->qops->op(args)) : 0)
 #define CALL_VOPS(v, op, args...)	((v) && ((v)->vops.op) ? ((v)->vops.op(v, args)) : 0)
-#define CALL_CACHE_BUFS_FINISH(vctx)						\
-	({ struct fimc_is_vb2_buf *vbuf, *temp;					\
-	if (vctx) {								\
-		list_for_each_entry_safe(vbuf, temp, &(vctx)->cache_flush_head, cache_flush_list) {	\
-			CALL_VOID_BUFOP(vbuf, buf_finish, vbuf, false);		\
-			list_del(&vbuf->cache_flush_list);			\
-		}								\
-	}})
+/* Invalidate the cache for the buffers completed since the last time */
+static inline void fimc_is_cache_bufs_finish(struct fimc_is_video_ctx *vctx)
+{
+	struct fimc_is_vb2_buf *vbuf;
+	unsigned long flags;
+
+	if (!vctx)
+		return;
+
+	do {
+		spin_lock_irqsave(&vctx->cache_flush_lock, flags);
+		vbuf = list_first_entry_or_null(&vctx->cache_flush_head,
+				struct fimc_is_vb2_buf, cache_flush_list);
+		if (vbuf)
+			list_del(&vbuf->cache_flush_list);
+		spin_unlock_irqrestore(&vctx->cache_flush_lock, flags);
+
+		if (vbuf)
+			CALL_VOID_BUFOP(vbuf, buf_finish, vbuf, false);
+	} while (vbuf);
+}
+
+/*
+ * A buffer can complete again before the list was gone through, when frames
+ * are lost: it must not be added a second time.
+ */
+static inline void fimc_is_cache_bufs_add(struct fimc_is_video_ctx *vctx,
+		struct fimc_is_vb2_buf *vbuf)
+{
+	struct fimc_is_vb2_buf *pos;
+	unsigned long flags;
+
+	spin_lock_irqsave(&vctx->cache_flush_lock, flags);
+	list_for_each_entry(pos, &vctx->cache_flush_head, cache_flush_list) {
+		if (pos == vbuf)
+			goto unlock;
+	}
+	list_add_tail(&vbuf->cache_flush_list, &vctx->cache_flush_head);
+unlock:
+	spin_unlock_irqrestore(&vctx->cache_flush_lock, flags);
+}
+
+#define CALL_CACHE_BUFS_FINISH(vctx) fimc_is_cache_bufs_finish(vctx)
 
 #endif

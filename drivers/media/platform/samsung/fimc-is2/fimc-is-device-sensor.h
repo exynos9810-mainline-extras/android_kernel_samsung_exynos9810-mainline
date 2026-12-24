@@ -40,7 +40,8 @@ struct fimc_is_device_ischain;
 #define CSIS_NOTIFY_LINE		7
 
 #define SENSOR_MAX_ENUM			4 /* 4 modules(2 rear, 2 front) for same csis */
-#define ACTUATOR_MAX_ENUM		3
+/* indexed by sensor position, the secure (iris) sensor included */
+#define ACTUATOR_MAX_ENUM		SENSOR_POSITION_END
 #define SENSOR_DEFAULT_FRAMERATE	30
 
 #define SENSOR_MODE_MASK		0xFFFF0000
@@ -429,6 +430,9 @@ struct fimc_is_device_sensor {
 int fimc_is_sensor_open(struct fimc_is_device_sensor *device,
 	struct fimc_is_video_ctx *vctx);
 int fimc_is_sensor_close(struct fimc_is_device_sensor *device);
+#ifdef CONFIG_SECURE_CAMERA_USE
+bool fimc_is_sensor_iris_blocked(void);
+#endif
 #ifdef CONFIG_USE_SENSOR_GROUP
 int fimc_is_sensor_s_input(struct fimc_is_device_sensor *device,
 	u32 input,

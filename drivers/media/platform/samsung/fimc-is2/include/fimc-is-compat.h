@@ -81,8 +81,9 @@ int fimc_is_fpsimd_worker_fn(void *worker);
 /*
  * Performance requests. The 4.9 Exynos pm_qos classes had no mainline
  * equivalent: CPU frequency limits map to frequency QoS of the cluster's
- * cpufreq policy, the rest (bus/interconnect throughput, CPU hotplug) have no
- * provider on this platform yet and are only recorded.
+ * cpufreq policy, bus and camera domain throughput to minimum rates of the
+ * ACPM DVFS clocks. CPU hotplug requests have no provider and are only
+ * recorded.
  */
 #include <linux/cpufreq.h>
 #include <linux/pm_qos.h>
@@ -107,6 +108,9 @@ struct fimc_is_qos_request {
 	struct freq_qos_request freq;
 };
 
+struct device;
+
+int fimc_is_qos_probe(struct device *dev);
 int fimc_is_qos_add_request(struct fimc_is_qos_request *req,
 			    enum fimc_is_qos_class class, s32 value);
 void fimc_is_qos_update_request(struct fimc_is_qos_request *req, s32 value);
@@ -233,5 +237,11 @@ const struct fimc_is_v4l2_ctrl_ops *fimc_is_v4l2_get_ctrl_ops(struct v4l2_subdev
 #include <media/v4l2-dev.h>
 
 #define VFL_TYPE_GRABBER	VFL_TYPE_VIDEO
+
+/*
+ * The probe functions of the sub-drivers run before the core driver has
+ * probed (they are deferred then), when fimc_is_dev is still NULL.
+ */
+#define fimc_is_get_core()	((struct fimc_is_core *)(fimc_is_dev ? dev_get_drvdata(fimc_is_dev) : NULL))
 
 #endif /* FIMC_IS_COMPAT_H */

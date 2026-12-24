@@ -314,7 +314,7 @@ void fimc_is_ois_enable(struct fimc_is_core *core)
 	struct fimc_is_device_ois *ois_device = NULL;
 	struct i2c_client *client = fimc_is_ois_i2c_get_client(core);
 
-	ois_device = i2c_get_clientdata(client);
+	ois_device = client ? i2c_get_clientdata(client) : NULL;
 	CALL_OISOPS(ois_device, ois_enable, core);
 }
 
@@ -323,7 +323,7 @@ void fimc_is_ois_offset_test(struct fimc_is_core *core, long *raw_data_x, long *
 	struct fimc_is_device_ois *ois_device = NULL;
 	struct i2c_client *client = fimc_is_ois_i2c_get_client(core);
 
-	ois_device = i2c_get_clientdata(client);
+	ois_device = client ? i2c_get_clientdata(client) : NULL;
 	CALL_OISOPS(ois_device, ois_offset_test, core, raw_data_x, raw_data_y);
 }
 
@@ -332,7 +332,7 @@ void fimc_is_ois_get_offset_data(struct fimc_is_core *core, long *raw_data_x, lo
 	struct fimc_is_device_ois *ois_device = NULL;
 	struct i2c_client *client = fimc_is_ois_i2c_get_client(core);
 
-	ois_device = i2c_get_clientdata(client);
+	ois_device = client ? i2c_get_clientdata(client) : NULL;
 	CALL_OISOPS(ois_device, ois_get_offset_data, core, raw_data_x, raw_data_y);
 }
 
@@ -342,7 +342,7 @@ int fimc_is_ois_self_test(struct fimc_is_core *core)
 	struct fimc_is_device_ois *ois_device = NULL;
 	struct i2c_client *client = fimc_is_ois_i2c_get_client(core);
 
-	ois_device = i2c_get_clientdata(client);
+	ois_device = client ? i2c_get_clientdata(client) : NULL;
 	ret = CALL_OISOPS(ois_device, ois_self_test, core);
 
 	return ret;
@@ -354,7 +354,7 @@ bool fimc_is_ois_diff_test(struct fimc_is_core *core, int *x_diff, int *y_diff)
 	struct fimc_is_device_ois *ois_device = NULL;
 	struct i2c_client *client = fimc_is_ois_i2c_get_client(core);
 
-	ois_device = i2c_get_clientdata(client);
+	ois_device = client ? i2c_get_clientdata(client) : NULL;
 	result = CALL_OISOPS(ois_device, ois_diff_test, core, x_diff, y_diff);
 
 	return result;
@@ -367,7 +367,7 @@ bool fimc_is_ois_auto_test(struct fimc_is_core *core,
 	struct fimc_is_device_ois *ois_device = NULL;
 	struct i2c_client *client = fimc_is_ois_i2c_get_client(core);
 
-	ois_device = i2c_get_clientdata(client);
+	ois_device = client ? i2c_get_clientdata(client) : NULL;
 	result = CALL_OISOPS(ois_device, ois_auto_test, core,
 			threshold, x_result, y_result, sin_x, sin_y);
 
@@ -383,7 +383,7 @@ bool fimc_is_ois_auto_test_rear2(struct fimc_is_core *core,
 	struct fimc_is_device_ois *ois_device = NULL;
 	struct i2c_client *client = fimc_is_ois_i2c_get_client(core);
 
-	ois_device = i2c_get_clientdata(client);
+	ois_device = client ? i2c_get_clientdata(client) : NULL;
 	result = CALL_OISOPS(ois_device, ois_auto_test_rear2, core,
 			threshold, x_result, y_result, sin_x, sin_y,
 			x_result_2nd, y_result_2nd, sin_x_2nd, sin_y_2nd);
@@ -409,7 +409,7 @@ void fimc_is_ois_gyro_sleep(struct fimc_is_core *core)
 	struct fimc_is_device_ois *ois_device = NULL;
 	struct i2c_client *client = fimc_is_ois_i2c_get_client(core);
 
-	ois_device = i2c_get_clientdata(client);
+	ois_device = client ? i2c_get_clientdata(client) : NULL;
 	CALL_OISOPS(ois_device, ois_gyro_sleep, core);
 }
 
@@ -418,7 +418,7 @@ void fimc_is_ois_exif_data(struct fimc_is_core *core)
 	struct fimc_is_device_ois *ois_device = NULL;
 	struct i2c_client *client = fimc_is_ois_i2c_get_client(core);
 
-	ois_device = i2c_get_clientdata(client);
+	ois_device = client ? i2c_get_clientdata(client) : NULL;
 	CALL_OISOPS(ois_device, ois_exif_data, core);
 }
 
@@ -480,7 +480,7 @@ u8 fimc_is_ois_read_status(struct fimc_is_core *core)
 	struct fimc_is_device_ois *ois_device = NULL;
 	struct i2c_client *client = fimc_is_ois_i2c_get_client(core);
 
-	ois_device = i2c_get_clientdata(client);
+	ois_device = client ? i2c_get_clientdata(client) : NULL;
 	status = CALL_OISOPS(ois_device, ois_read_status, core);
 
 	return status;
@@ -492,7 +492,7 @@ u8 fimc_is_ois_read_cal_checksum(struct fimc_is_core *core)
 	struct fimc_is_device_ois *ois_device = NULL;
 	struct i2c_client *client = fimc_is_ois_i2c_get_client(core);
 
-	ois_device = i2c_get_clientdata(client);
+	ois_device = client ? i2c_get_clientdata(client) : NULL;
 	status = CALL_OISOPS(ois_device, ois_read_cal_checksum, core);
 
 	return status;
@@ -515,7 +515,7 @@ bool fimc_is_ois_crc_check(struct fimc_is_core *core, char *buf)
 	struct fimc_is_device_ois *ois_device = NULL;
 	struct i2c_client *client = fimc_is_ois_i2c_get_client(core);
 
-	ois_device = i2c_get_clientdata(client);
+	ois_device = client ? i2c_get_clientdata(client) : NULL;
 
 	if (ois_device->not_crc_bin) {
 		err("ois binary does not conatin crc checksum.\n");
@@ -546,7 +546,7 @@ bool fimc_is_ois_check_fw(struct fimc_is_core *core)
 	struct fimc_is_device_ois *ois_device = NULL;
 	struct i2c_client *client = fimc_is_ois_i2c_get_client(core);
 
-	ois_device = i2c_get_clientdata(client);
+	ois_device = client ? i2c_get_clientdata(client) : NULL;
 	ret = CALL_OISOPS(ois_device, ois_check_fw, core);
 
 	return ret;
@@ -558,7 +558,13 @@ bool fimc_is_ois_read_fw_ver(struct fimc_is_core *core, char *name, char *ver)
 	struct fimc_is_device_ois *ois_device = NULL;
 	struct i2c_client *client = fimc_is_ois_i2c_get_client(core);
 
-	ois_device = i2c_get_clientdata(client);
+	if (!client)
+		return false;
+
+	ois_device = client ? i2c_get_clientdata(client) : NULL;
+	if (!ois_device)
+		return false;
+
 	ret = CALL_OISOPS(ois_device, ois_read_fw_ver, name, ver);
 
 	return ret;
@@ -569,7 +575,13 @@ void fimc_is_ois_fw_update(struct fimc_is_core *core)
 	struct fimc_is_device_ois *ois_device = NULL;
 	struct i2c_client *client = fimc_is_ois_i2c_get_client(core);
 
-	ois_device = i2c_get_clientdata(client);
+	/* no OIS module on this device (or it did not probe) */
+	if (!client)
+		return;
+
+	ois_device = client ? i2c_get_clientdata(client) : NULL;
+	if (!ois_device)
+		return;
 
 	fimc_is_ois_gpio_on(core);
 	msleep(150);

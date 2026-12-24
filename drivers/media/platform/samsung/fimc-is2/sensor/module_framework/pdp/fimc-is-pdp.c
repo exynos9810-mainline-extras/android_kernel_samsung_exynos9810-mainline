@@ -14,6 +14,7 @@
 #include <linux/errno.h>
 #include <linux/of.h>
 #include <linux/mutex.h>
+#include <linux/pm_runtime.h>
 
 #include <media/v4l2-subdev.h>
 
@@ -624,7 +625,8 @@ static int pdp_s_stream(struct v4l2_subdev *subdev, int pd_mode)
 	INIT_WORK(&pdp->wq_pdp_stat0, pdp_hw_g_pad_single_window_stat);
 #endif
 
-	enable = pdp_hw_enable(pdp->base_reg, pd_mode);
+	/* 0 stops the stream. It is also PD_MSPD, which no sensor here uses. */
+	enable = pdp_hw_enable(pdp->base_reg, pd_mode ? pd_mode : PD_NONE);
 
 	irq_state = pdp_hw_g_irq_state(pdp->base_reg, true);
 
@@ -721,15 +723,13 @@ static int pdp_probe(struct platform_device *pdev)
 	struct device_node *dnode;
 	struct device *dev;
 
-	WARN_ON(!fimc_is_dev);
 	WARN_ON(!pdev);
 	WARN_ON(!pdev->dev.of_node);
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
-	if (!core) {
-		probe_err("core device is not yet probed");
+	/* The PDPs are linked ahead of the FIMC-IS core and may probe first. */
+	core = fimc_is_get_core();
+	if (!core)
 		return -EPROBE_DEFER;
-	}
 
 	dev = &pdev->dev;
 	dnode = dev->of_node;
@@ -808,6 +808,13 @@ static int pdp_probe(struct platform_device *pdev)
 	if (!pdp->workqueue)
 		probe_warn("failed to alloc PDP own workqueue, will be use global one");
 #endif
+	/*
+	 * The block shares the ISP-PRE domain with the sensor interfaces,
+	 * which power it. With runtime PM left disabled the core treats the
+	 * device as always active and the domain could never be switched off.
+	 */
+	pm_runtime_enable(&pdev->dev);
+
 	probe_info("%s(%s)\n", __func__, dev_name(&pdev->dev));
 
 	return ret;
@@ -829,10 +836,11 @@ static const struct of_device_id exynos_fimc_is_pdp_match[] = {
 MODULE_DEVICE_TABLE(of, exynos_fimc_is_pdp_match);
 
 static struct platform_driver pdp_driver = {
+	.probe = pdp_probe,
 	.driver = {
 		.name   = "FIMC-IS-PDP",
 		.owner  = THIS_MODULE,
 		.of_match_table = exynos_fimc_is_pdp_match,
 	}
 };
-builtin_platform_driver_probe(pdp_driver, pdp_probe);
+builtin_platform_driver(pdp_driver);

@@ -344,10 +344,9 @@ int sensor_ak7372_aperture_probe(struct i2c_client *client)
 	u32 sensor_id_len;
 	int i = 0;
 
-	WARN_ON(!fimc_is_dev);
 	WARN_ON(!client);
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		err("core device is not yet probed");
 		ret = -EPROBE_DEFER;

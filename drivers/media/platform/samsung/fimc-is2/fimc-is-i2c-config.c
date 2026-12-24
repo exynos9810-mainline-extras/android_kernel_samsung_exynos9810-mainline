@@ -71,7 +71,7 @@ int fimc_is_i2c_pin_control(struct fimc_is_module_enum *module, u32 scenario, u3
 
 	sensor_peri = (struct fimc_is_device_sensor_peri *)module->private_data;
 	device = v4l2_get_subdev_hostdata(module->subdev);
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 
 	switch (scenario) {
 	case SENSOR_SCENARIO_NORMAL:

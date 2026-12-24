@@ -418,9 +418,13 @@ static void fimc_is_set_plane_size(struct fimc_is_frame_cfg *frame,
 
 	image_planes = num_planes - SPARE_PLANE;
 
-	for (plane = 0; plane < FIMC_IS_MAX_PLANES; ++plane)
-		width[plane] = max(frame->width * frame->format->bitsperpixel[plane] / BITS_PER_BYTE,
+	/* bitsperpixel[] only has VIDEO_MAX_PLANES entries, FIMC_IS_MAX_PLANES is larger */
+	for (plane = 0; plane < FIMC_IS_MAX_PLANES; ++plane) {
+		u32 bpp = plane < VIDEO_MAX_PLANES ? frame->format->bitsperpixel[plane] : 0;
+
+		width[plane] = max(frame->width * bpp / BITS_PER_BYTE,
 					frame->bytesperline[plane]);
+	}
 
 	switch (frame->format->pixelformat) {
 	case V4L2_PIX_FMT_YUV444:
@@ -742,7 +746,8 @@ int open_vctx(struct file *file,
 	snprintf((*vctx)->queue.name, sizeof((*vctx)->queue.name), "%s", name);
 	(*vctx)->state = BIT(FIMC_IS_VIDEO_CLOSE);
 
-	file->private_data = *vctx;
+	v4l2_fh_init(&(*vctx)->fh, &video->vd);
+	v4l2_fh_add(&(*vctx)->fh, file);
 
 p_err:
 	return ret;
@@ -754,8 +759,9 @@ int close_vctx(struct file *file,
 {
 	int ret = 0;
 
+	v4l2_fh_del(&vctx->fh, file);
+	v4l2_fh_exit(&vctx->fh);
 	vfree(vctx);
-	file->private_data = NULL;
 	ret = vref_put(video, NULL);
 
 	return ret;
@@ -882,12 +888,50 @@ int fimc_is_queue_setup(struct fimc_is_queue *queue,
 	return ret;
 }
 
+/* Point the frame at the current kernel mapping of the metadata plane. */
+static int fimc_is_queue_update_meta(struct fimc_is_queue *queue,
+	struct fimc_is_frame *frame, struct fimc_is_vb2_buf *vbuf,
+	u32 index, u32 plane, u32 spare)
+{
+	struct fimc_is_framemgr *framemgr = &queue->framemgr;
+	u32 ext_size;
+	ulong kva;
+
+	kva = vbuf->ops->plane_kvaddr(vbuf, plane);
+	if (!kva) {
+		err("plane_kvaddr is fail(%s)", framemgr->name);
+		return -EINVAL;
+	}
+
+	queue->buf_box[index][spare] = vbuf->ops->plane_cookie(vbuf, plane);
+	queue->buf_kva[index][spare] = kva;
+
+	if (framemgr->id & FRAMEMGR_ID_SHOT) {
+		ext_size = sizeof(struct camera2_shot_ext) - sizeof(struct camera2_shot);
+
+		frame->kvaddr_shot = kva + ext_size;
+		frame->cookie_shot = queue->buf_box[index][spare];
+		frame->shot = (struct camera2_shot *)frame->kvaddr_shot;
+		frame->shot_ext = (struct camera2_shot_ext *)kva;
+		frame->shot_size = queue->framecfg.size[spare] - ext_size;
+#ifdef MEASURE_TIME
+		frame->tzone = (struct timeval *)frame->shot_ext->timeZone;
+#endif
+	} else {
+		frame->stream = (struct camera2_stream *)kva;
+
+		/* TODO : Someday need to change the variable type of struct to ulong */
+		frame->stream->address = (u32)kva;
+	}
+
+	return 0;
+}
+
 int fimc_is_queue_buffer_queue(struct fimc_is_queue *queue,
 	struct vb2_buffer *vb)
 {
 	u32 ret = 0, i;
 	u32 index;
-	u32 ext_size;
 	u32 spare;
 	struct fimc_is_video *video;
 	struct fimc_is_video_ctx *vctx;
@@ -947,6 +991,13 @@ int fimc_is_queue_buffer_queue(struct fimc_is_queue *queue,
 		}
 	}
 
+	/*
+	 * The metadata has to be looked up again as well: when any plane of the
+	 * buffer changes, videobuf2 releases all of them, and the old mapping of
+	 * the metadata is gone even if its dma-buf is the same.
+	 */
+	ret = fimc_is_queue_update_meta(queue, frame, vbuf, index, image_planes,
+					image_planes * batch_size);
 	goto exit;
 
 set_info:
@@ -972,32 +1023,9 @@ set_info:
 #endif
 	}
 
-	/* meta plane */
-	queue->buf_box[index][spare] = vbuf->ops->plane_cookie(vbuf, image_planes);
-	queue->buf_kva[index][spare] = vbuf->ops->plane_kvaddr(vbuf, image_planes);
-	if (!queue->buf_kva[index][spare]) {
-		mverr("plane_kvaddr is fail(%s)", vctx, video, framemgr->name);
-		ret = -EINVAL;
+	ret = fimc_is_queue_update_meta(queue, frame, vbuf, index, image_planes, spare);
+	if (ret)
 		goto exit;
-	}
-
-	if (framemgr->id & FRAMEMGR_ID_SHOT) {
-		ext_size = sizeof(struct camera2_shot_ext) - sizeof(struct camera2_shot);
-
-		frame->kvaddr_shot = queue->buf_kva[index][spare] + ext_size;
-		frame->cookie_shot = queue->buf_box[index][spare];
-		frame->shot = (struct camera2_shot *)frame->kvaddr_shot;
-		frame->shot_ext = (struct camera2_shot_ext *)queue->buf_kva[index][spare];
-		frame->shot_size = queue->framecfg.size[spare] - ext_size;
-#ifdef MEASURE_TIME
-		frame->tzone = (struct timeval *)frame->shot_ext->timeZone;
-#endif
-	} else {
-		frame->stream = (struct camera2_stream *)queue->buf_kva[index][spare];
-
-		/* TODO : Someday need to change the variable type of struct to ulong */
-		frame->stream->address = (u32)queue->buf_kva[index][spare];
-	}
 
 	set_bit(FRAME_MEM_INIT, &frame->mem_state);
 
@@ -1156,6 +1184,11 @@ int fimc_is_video_probe(struct fimc_is_video *video,
 	video->vd.ioctl_ops	= ioctl_ops;
 	video->vd.minor		= -1;
 	video->vd.release	= video_device_release;
+	/* the V4L2 core wants the capabilities of the node, not just the querycap handler */
+	video->vd.device_caps	= V4L2_CAP_STREAMING |
+		((vfl_dir == VFL_DIR_RX) ?
+		 (V4L2_CAP_VIDEO_CAPTURE_MPLANE | V4L2_CAP_VIDEO_CAPTURE) :
+		 (V4L2_CAP_VIDEO_OUTPUT_MPLANE | V4L2_CAP_VIDEO_OUTPUT));
 	video->vd.lock		= &video->lock;
 	video_set_drvdata(&video->vd, video);
 
@@ -1206,6 +1239,7 @@ int fimc_is_video_open(struct fimc_is_video_ctx *vctx,
 	vctx->vops.dqbuf	= fimc_is_video_dqbuf;
 	vctx->vops.done 	= fimc_is_video_buffer_done;
 	INIT_LIST_HEAD(&vctx->cache_flush_head);
+	spin_lock_init(&vctx->cache_flush_lock);
 
 	ret = fimc_is_queue_open(queue, buf_rdycount);
 	if (ret) {
@@ -1785,8 +1819,6 @@ int fimc_is_video_streamon(struct file *file,
 	}
 
 	vctx->state = BIT(FIMC_IS_VIDEO_START);
-
-	INIT_LIST_HEAD(&vctx->cache_flush_head);
 p_err:
 	return ret;
 }
@@ -1847,6 +1879,9 @@ int fimc_is_video_streamoff(struct file *file,
 		mverr("vb2_streamoff is fail(%d)", vctx, video, ret);
 		goto p_err;
 	}
+
+	/* The buffers may be freed next */
+	CALL_CACHE_BUFS_FINISH(vctx);
 
 	ret = frame_manager_flush(framemgr);
 	if (ret) {
@@ -1968,7 +2003,7 @@ int fimc_is_video_s_ctrl(struct file *file,
 	case V4L2_CID_IS_OPENING_HINT:
 	{
 		struct fimc_is_core *core;
-		core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+		core = fimc_is_get_core();
 		if (core) {
 			mvinfo("opening hint(%d)\n", device, video, ctrl->value);
 			core->vender.opening_hint = ctrl->value;
@@ -1978,7 +2013,7 @@ int fimc_is_video_s_ctrl(struct file *file,
 	case V4L2_CID_IS_CLOSING_HINT:
 	{
 		struct fimc_is_core *core;
-		core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+		core = fimc_is_get_core();
 		if (core) {
 			mvinfo("closing hint(%d)\n", device, video, ctrl->value);
 			core->vender.closing_hint = ctrl->value;
@@ -2050,7 +2085,7 @@ int fimc_is_video_buffer_done(struct fimc_is_video_ctx *vctx,
 	if (!(v4l2_buf->flags & V4L2_BUF_FLAG_NO_CACHE_INVALIDATE) &&
 			(state == VB2_BUF_STATE_DONE)) {
 		set_bit(FIMC_IS_VBUF_CACHE_INVALIDATE, &vbuf->cache_state);
-		list_add_tail(&vbuf->cache_flush_list, &vctx->cache_flush_head);
+		fimc_is_cache_bufs_add(vctx, vbuf);
 	} else {
 		clear_bit(FIMC_IS_VBUF_CACHE_INVALIDATE, &vbuf->cache_state);
 	}

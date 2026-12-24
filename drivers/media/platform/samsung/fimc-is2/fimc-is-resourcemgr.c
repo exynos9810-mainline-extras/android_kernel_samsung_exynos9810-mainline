@@ -531,9 +531,10 @@ static int fimc_is_resourcemgr_deinit_dynamic_mem(struct fimc_is_resourcemgr *re
 /*
  * The ISP library (DDK, VRA and RTA) is a flat binary that holds absolute
  * pointers into itself and into its heap, so it has to run at the address it
- * was linked for (LIB_START). That address is inside the linear map, backed by
- * a range of RAM which the device tree reserves with no-map. The linear map
- * leaves it unmapped and it is mapped here, the library with the permissions
+ * was linked for (LIB_START). That address lies in a hole of the linear map
+ * (the S-Boot memory map has a gap there), so nothing else uses it. It is
+ * backed by a range of RAM which the device tree reserves with no-map and is
+ * mapped here, the library with the permissions the loader expects
  * the loader expects (read-only, executable), the heap read/write.
  */
 static int fimc_is_lib_mem_map(struct platform_device *pdev)
@@ -560,16 +561,40 @@ static int fimc_is_lib_mem_map(struct platform_device *pdev)
 		return -EINVAL;
 	}
 
-	if ((ulong)__va(rmem->base) != LIB_START) {
-		probe_err("the ISP library memory is at %pa, which is not the address (0x%lx) the library is linked for",
-				&rmem->base, (ulong)LIB_START);
-		return -EINVAL;
-	}
+	/*
+	 * Only the code of each library is read-only and executable (the
+	 * loader makes it writable while it loads the binary). What follows
+	 * it in the binary is data, which has to stay writable.
+	 */
+	{
+		static const struct {
+			ulong start;
+			ulong code_size;
+			ulong size;
+		} libs[] = {
+			{ VRA_LIB_ADDR, LIB_VRA_CODE_SIZE, VRA_LIB_SIZE },
+			{ DDK_LIB_ADDR, LIB_ISP_CODE_SIZE, DDK_LIB_SIZE },
+#ifdef USE_RTA_BINARY
+			{ RTA_LIB_ADDR, LIB_RTA_CODE_SIZE, RTA_LIB_SIZE },
+#endif
+		};
+		int i;
 
-	ret = map_kernel_region(rmem->base, LIB_START, LIB_SIZE, PAGE_KERNEL_ROX);
-	if (ret) {
-		probe_err("failed to map the ISP library (%d)", ret);
-		return ret;
+		for (i = 0; i < ARRAY_SIZE(libs); i++) {
+			phys_addr_t base = rmem->base + (libs[i].start - LIB_START);
+
+			ret = map_kernel_region(base, libs[i].start,
+						libs[i].code_size, PAGE_KERNEL_ROX);
+			if (!ret)
+				ret = map_kernel_region(base + libs[i].code_size,
+						libs[i].start + libs[i].code_size,
+						libs[i].size - libs[i].code_size,
+						PAGE_KERNEL);
+			if (ret) {
+				probe_err("failed to map the ISP library (%d)", ret);
+				return ret;
+			}
+		}
 	}
 
 	ret = map_kernel_region(rmem->base + (HEAP_START - LIB_START), HEAP_START,
@@ -645,7 +670,7 @@ static int fimc_is_fw_share_dump(void)
 	struct fimc_is_core *core = NULL;
 	struct fimc_is_resourcemgr *resourcemgr;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core)
 		goto p_err;
 
@@ -682,7 +707,7 @@ int fimc_is_kernel_log_dump(bool overwrite)
 	unsigned long long when;
 	unsigned long usec;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core)
 		return -EINVAL;
 
@@ -729,7 +754,7 @@ int fimc_is_resource_dump(void)
 	struct fimc_is_device_csi *csi;
 	int i, j, vc;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core)
 		goto exit;
 
@@ -844,7 +869,7 @@ static int fimc_is_reboot_handler(struct notifier_block *nb, ulong l,
 
 	info("%s:++\n", __func__);
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core)
 		goto exit;
 

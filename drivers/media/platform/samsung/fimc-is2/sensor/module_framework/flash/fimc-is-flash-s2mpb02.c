@@ -10,6 +10,7 @@
  */
 
 #include <linux/i2c.h>
+#include <linux/leds-s2mpb02.h>
 #include <linux/gpio.h>
 #include <linux/slab.h>
 #include <linux/module.h>
@@ -149,7 +150,7 @@ static const struct v4l2_subdev_ops subdev_ops = {
 	.core = &core_ops,
 };
 
-static int __init flash_s2mpb02_probe(struct device *dev, struct i2c_client *client)
+static int flash_s2mpb02_probe(struct device *dev, struct i2c_client *client)
 {
 	int ret = 0;
 	struct fimc_is_core *core;
@@ -167,7 +168,7 @@ static int __init flash_s2mpb02_probe(struct device *dev, struct i2c_client *cli
 
 	dnode = dev->of_node;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		probe_info("core device is not yet probed");
 		ret = -EPROBE_DEFER;
@@ -266,7 +267,84 @@ p_err:
 	return ret;
 }
 
-static int __init flash_s2mpb02_platform_probe(struct platform_device *pdev)
+/*
+ * /sys/class/camera/flash/rear_flash: the camera HAL switches the torch here
+ * without opening the camera. The values are those of the 4.9 driver.
+ */
+extern struct class *camera_class;
+static int rear_torch_gpio = -EINVAL;
+
+static ssize_t rear_flash_store(struct device *dev, struct device_attribute *attr,
+				const char *buf, size_t count)
+{
+	/* 20 mA steps for the torch strength levels 1001..1010 */
+	static const u8 levels[] = { 2, 3, 3, 4, 4, 7, 7, 7, 9, 9 };
+	u32 value, step;
+	int ret;
+
+	ret = kstrtou32(buf, 10, &value);
+	if (ret)
+		return ret;
+
+	if (value == 0) {
+		control_flash_gpio(rear_torch_gpio, 0);
+		ret = s2mpb02_set_torch_current(false);
+		return ret ? ret : count;
+	}
+
+	if (value == 1)
+		step = 3;
+	else if (value == 100)
+		step = 12;
+	else if (value >= 1001 && value < 1001 + ARRAY_SIZE(levels))
+		step = levels[value - 1001];
+	else if (value >= 2000 && value <= 2015)
+		step = value - 2000;
+	else
+		return -EINVAL;
+
+	ret = s2mpb02_set_torch_step(step);
+	if (ret)
+		return ret;
+	control_flash_gpio(rear_torch_gpio, 1);
+
+	return count;
+}
+
+static ssize_t rear_flash_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	/* the highest torch current step */
+	return sysfs_emit(buf, "15\n");
+}
+static DEVICE_ATTR(rear_flash, 0664, rear_flash_show, rear_flash_store);
+
+static void flash_s2mpb02_create_torch_file(struct device_node *np)
+{
+	struct device *flash_dev;
+	int gpio;
+
+	if (rear_torch_gpio >= 0)
+		return;
+	gpio = of_get_named_gpio(np, "torch-gpio", 0);
+	if (!gpio_is_valid(gpio))
+		return;
+
+	if (!camera_class)
+		camera_class = class_create("camera");
+	if (IS_ERR(camera_class))
+		return;
+
+	flash_dev = device_create(camera_class, NULL, 0, NULL, "flash");
+	if (IS_ERR(flash_dev)) {
+		err("failed to create the camera flash device");
+		return;
+	}
+	rear_torch_gpio = gpio;
+	if (device_create_file(flash_dev, &dev_attr_rear_flash))
+		err("failed to create rear_flash");
+}
+
+static int flash_s2mpb02_platform_probe(struct platform_device *pdev)
 {
 	int ret = 0;
 	struct device *dev;
@@ -280,6 +358,8 @@ static int __init flash_s2mpb02_platform_probe(struct platform_device *pdev)
 		probe_err("flash s2mpb02 probe fail(%d)\n", ret);
 		goto p_err;
 	}
+
+	flash_s2mpb02_create_torch_file(dev->of_node);
 
 	probe_info("%s done\n", __func__);
 
@@ -297,6 +377,7 @@ MODULE_DEVICE_TABLE(of, exynos_fimc_is_sensor_flash_s2mpb02_match);
 
 /* register platform driver */
 static struct platform_driver sensor_flash_s2mpb02_platform_driver = {
+	.probe = flash_s2mpb02_platform_probe,
 	.driver = {
 		.name   = "FIMC-IS-SENSOR-FLASH-S2MPB02-PLATFORM",
 		.owner  = THIS_MODULE,
@@ -308,8 +389,7 @@ static int __init sensor_flash_s2mpb02_init(void)
 {
 	int ret;
 
-	ret = platform_driver_probe(&sensor_flash_s2mpb02_platform_driver,
-				flash_s2mpb02_platform_probe);
+	ret = platform_driver_register(&sensor_flash_s2mpb02_platform_driver);
 	if (ret)
 		err("failed to probe %s driver: %d\n",
 			sensor_flash_s2mpb02_platform_driver.driver.name, ret);

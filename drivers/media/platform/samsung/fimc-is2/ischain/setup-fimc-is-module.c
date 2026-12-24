@@ -18,6 +18,10 @@
 #include <linux/io.h>
 #include <linux/regulator/consumer.h>
 #include <linux/delay.h>
+#include <linux/list.h>
+#include <linux/mutex.h>
+#include <linux/slab.h>
+#include <linux/string.h>
 #include <linux/clk-provider.h>
 #include <linux/clkdev.h>
 #ifdef CONFIG_OF
@@ -41,6 +45,53 @@ static int release_shared_rsc(struct exynos_sensor_pin *pin_ctrls)
 		return atomic_dec_return(pin_ctrls->shared_rsc_count);
 
 	return 0;
+}
+
+/*
+ * The stock code did regulator_get() + enable + regulator_put() on power-on
+ * and a fresh regulator_get() + disable on power-off. Newer kernels drop the
+ * consumer on put (leaking its enable count, so the rail never turns off) and
+ * reject the disable of a consumer that never enabled it. Keep one consumer
+ * per (device, supply) for the lifetime of the device and track whether this
+ * consumer holds the enable so that on/off are balanced.
+ */
+struct fimc_is_module_supply {
+	struct list_head list;
+	struct device *dev;
+	char name[32];
+	struct regulator *reg;
+	bool enabled;
+};
+
+static LIST_HEAD(fimc_is_module_supplies);
+static DEFINE_MUTEX(fimc_is_module_supplies_lock);
+
+static struct fimc_is_module_supply *fimc_is_module_supply_get(struct device *dev,
+	const char *name)
+{
+	struct fimc_is_module_supply *sup;
+	struct regulator *reg;
+
+	list_for_each_entry(sup, &fimc_is_module_supplies, list)
+		if (sup->dev == dev && !strcmp(sup->name, name))
+			return sup;
+
+	reg = regulator_get_optional(dev, name);
+	if (IS_ERR(reg))
+		return ERR_CAST(reg);
+
+	sup = kzalloc(sizeof(*sup), GFP_KERNEL);
+	if (!sup) {
+		regulator_put(reg);
+		return ERR_PTR(-ENOMEM);
+	}
+
+	sup->dev = dev;
+	strscpy(sup->name, name, sizeof(sup->name));
+	sup->reg = reg;
+	list_add(&sup->list, &fimc_is_module_supplies);
+
+	return sup;
 }
 
 static int exynos_fimc_is_module_pin_control(struct fimc_is_module_enum *module,
@@ -124,49 +175,53 @@ static int exynos_fimc_is_module_pin_control(struct fimc_is_module_enum *module,
 		break;
 	case PIN_REGULATOR:
 		{
-			struct regulator *regulator = NULL;
+			struct fimc_is_module_supply *sup;
 
-			regulator = regulator_get_optional(dev, name);
-			if (IS_ERR_OR_NULL(regulator)) {
+			mutex_lock(&fimc_is_module_supplies_lock);
+			sup = fimc_is_module_supply_get(dev, name);
+			if (IS_ERR(sup)) {
+				mutex_unlock(&fimc_is_module_supplies_lock);
 				pr_err("%s : regulator_get(%s) fail\n", __func__, name);
-				return PTR_ERR(regulator);
+				return PTR_ERR(sup);
 			}
 
 			if (value) {
-				if(voltage > 0) {
-					printk(KERN_DEBUG "[@] %s : regulator_set_voltage(%d)\n",__func__, voltage);
-					ret = regulator_set_voltage(regulator, voltage, voltage);
-					if(ret) {
+				if (voltage > 0) {
+					printk(KERN_DEBUG "[@] %s : regulator_set_voltage(%d)\n", __func__, voltage);
+					ret = regulator_set_voltage(sup->reg, voltage, voltage);
+					if (ret)
 						pr_err("%s : regulator_set_voltage(%d) fail\n", __func__, ret);
-					}
 				}
 
-				if (regulator_is_enabled(regulator))
-					pr_warning("%s regulator is already enabled\n", name);
-
-				ret = regulator_enable(regulator);
-				if (ret) {
-					pr_err("%s : regulator_enable(%s) fail\n", __func__, name);
-					regulator_put(regulator);
-					return ret;
+				if (sup->enabled) {
+					pr_warn("%s regulator is already enabled\n", name);
+				} else {
+					ret = regulator_enable(sup->reg);
+					if (ret) {
+						pr_err("%s : regulator_enable(%s) fail\n", __func__, name);
+						mutex_unlock(&fimc_is_module_supplies_lock);
+						return ret;
+					}
+					sup->enabled = true;
 				}
 			} else {
-				if (!regulator_is_enabled(regulator)) {
-					pr_warning("%s regulator is already disabled\n", name);
-					regulator_put(regulator);
+				if (!sup->enabled) {
+					pr_warn("%s regulator is already disabled\n", name);
+					mutex_unlock(&fimc_is_module_supplies_lock);
 					return 0;
 				}
 
-				ret = regulator_disable(regulator);
+				ret = regulator_disable(sup->reg);
 				if (ret) {
 					pr_err("%s : regulator_disable(%s) fail\n", __func__, name);
-					regulator_put(regulator);
+					mutex_unlock(&fimc_is_module_supplies_lock);
 					return ret;
 				}
+				sup->enabled = false;
 			}
+			mutex_unlock(&fimc_is_module_supplies_lock);
 
 			usleep_range(delay, delay);
-			regulator_put(regulator);
 		}
 		break;
 	case PIN_I2C:

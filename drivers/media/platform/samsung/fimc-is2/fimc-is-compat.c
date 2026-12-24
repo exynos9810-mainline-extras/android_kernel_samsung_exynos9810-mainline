@@ -4,6 +4,7 @@
  * that no longer exist.
  */
 #include <linux/atomic.h>
+#include <linux/clk.h>
 #include <linux/cpufreq.h>
 #include <linux/pm_qos.h>
 #include <linux/dcache.h>
@@ -192,6 +193,89 @@ static int fimc_is_qos_cpu(enum fimc_is_qos_class class)
 	}
 }
 
+/*
+ * Bus and camera domain requests raise the clocks the APM firmware scales. The
+ * minimum rate keeps another user's vote (the display's) from undercutting the
+ * camera. It cannot lower a clock again, as the framework forgets the rate that
+ * was asked for before the minimum raised it, so remember that rate and set it
+ * back. Without an earlier vote, fall back to the lowest rate the 4.9 kernel ran
+ * the domain at. While the camera has a vote, a domain may also need more than
+ * it asks for.
+ */
+static struct fimc_is_qos_domain {
+	const char *name;
+	unsigned long floor_khz;
+	unsigned long active_khz;
+	/* for a clock that takes minimums only, the highest it accepts */
+	unsigned long max_khz;
+	struct clk *clk;
+	unsigned long base;
+	bool voted;
+} fimc_is_qos_domains[] = {
+	[PM_QOS_DEVICE_THROUGHPUT] = { "int", 107000 },
+	/* the ISP buses run at 466 MHz: the 4.9 kernel's level for that is 690 */
+	[PM_QOS_INTCAM_THROUGHPUT] = { "intcam", 630000, 690000 },
+	[PM_QOS_CAM_THROUGHPUT] = { "cam", 590000 },
+	[PM_QOS_BUS_THROUGHPUT] = { "mif", .max_khz = 1794000 },
+};
+
+int fimc_is_qos_probe(struct device *dev)
+{
+	struct fimc_is_qos_domain *d;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(fimc_is_qos_domains); i++) {
+		d = &fimc_is_qos_domains[i];
+		if (!d->name)
+			continue;
+
+		d->clk = devm_clk_get(dev, d->name);
+		if (IS_ERR(d->clk))
+			return dev_err_probe(dev, PTR_ERR(d->clk), "no %s clock\n",
+					     d->name);
+	}
+
+	return 0;
+}
+
+/* @khz == 0 releases the vote */
+static void fimc_is_qos_vote(enum fimc_is_qos_class class, s32 khz)
+{
+	struct fimc_is_qos_domain *d;
+	unsigned long min, rate;
+	int ret;
+
+	if (class >= ARRAY_SIZE(fimc_is_qos_domains))
+		return;
+
+	d = &fimc_is_qos_domains[class];
+	if (IS_ERR_OR_NULL(d->clk))
+		return;
+
+	if (!d->voted) {
+		if (!khz)
+			return;
+		d->base = clk_get_rate(d->clk);
+		d->voted = true;
+	}
+
+	min = khz ? max_t(unsigned long, khz, d->active_khz) * 1000UL : 0;
+	rate = max3(min, d->base, d->floor_khz * 1000);
+	if (d->max_khz) {
+		ret = clk_set_min_rate(d->clk, min(min, d->max_khz * 1000));
+	} else {
+		ret = clk_set_min_rate(d->clk, min);
+		if (!ret)
+			ret = clk_set_rate(d->clk, rate);
+	}
+	if (ret)
+		pr_warn("fimc-is: %s clock vote of %d kHz failed: %d\n",
+			d->name, khz, ret);
+
+	if (!khz)
+		d->voted = false;
+}
+
 int fimc_is_qos_add_request(struct fimc_is_qos_request *req,
 			    enum fimc_is_qos_class class, s32 value)
 {
@@ -217,6 +301,7 @@ int fimc_is_qos_add_request(struct fimc_is_qos_request *req,
 		}
 	}
 
+	fimc_is_qos_vote(class, value);
 	req->active = true;
 	return 0;
 }
@@ -229,6 +314,8 @@ void fimc_is_qos_update_request(struct fimc_is_qos_request *req, s32 value)
 	req->value = value;
 	if (req->policy)
 		freq_qos_update_request(&req->freq, value);
+	else
+		fimc_is_qos_vote(req->class, value);
 }
 
 void fimc_is_qos_remove_request(struct fimc_is_qos_request *req)
@@ -239,6 +326,8 @@ void fimc_is_qos_remove_request(struct fimc_is_qos_request *req)
 	if (req->policy) {
 		freq_qos_remove_request(&req->freq);
 		cpufreq_cpu_put(req->policy);
+	} else {
+		fimc_is_qos_vote(req->class, 0);
 	}
 	memset(req, 0, sizeof(*req));
 }

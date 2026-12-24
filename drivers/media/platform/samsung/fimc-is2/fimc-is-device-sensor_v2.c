@@ -87,7 +87,7 @@ int fimc_is_search_sensor_module_with_position(struct fimc_is_device_sensor *dev
 {
 	int ret = 0;
 	u32 mindex, mmax;
-	struct fimc_is_core *core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	struct fimc_is_core *core = fimc_is_get_core();
 	struct fimc_is_vender_specific *priv = core->vender.private_data;
 	struct fimc_is_module_enum *module_enum;
 	u32 sensor_id;
@@ -1428,7 +1428,7 @@ p_err:
 	device->instant_ret = ret;
 }
 
-static int __init fimc_is_sensor_probe(struct platform_device *pdev)
+static int fimc_is_sensor_probe(struct platform_device *pdev)
 {
 	int ret = 0;
 	u32 instance = -1;
@@ -1445,7 +1445,7 @@ static int __init fimc_is_sensor_probe(struct platform_device *pdev)
 		return -EPROBE_DEFER;
 	}
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		err("core is NULL");
 		return -EINVAL;
@@ -1513,7 +1513,12 @@ static int __init fimc_is_sensor_probe(struct platform_device *pdev)
 	device->dtp_check = false;
 #endif
 
-	ret = fimc_is_mem_init(&device->mem, device->pdev);
+	/*
+	 * The sensor devices are plain platform devices without an IOMMU;
+	 * buffers have to be mapped through the FIMC-IS core device, which
+	 * owns the ISP SysMMUs, to come out contiguous in device address space.
+	 */
+	ret = fimc_is_mem_init(&device->mem, core->pdev);
 	if (ret) {
 		merr("fimc_is_mem_probe is fail(%d)", device, ret);
 		goto p_err;
@@ -1771,6 +1776,77 @@ err_open_state:
 
 }
 
+#ifdef CONFIG_SECURE_CAMERA_USE
+/*
+ * The iris camera and the picture cameras share the CSI DMA buffer memory.
+ * Running both at once breaks the picture stream, and reopening it afterwards
+ * makes the IS write to unmapped memory. So only one side runs: the iris is
+ * refused while a picture camera is on, and a picture camera waits for the iris
+ * to stop. The iris is opened past the camera service, which cannot do this.
+ */
+#define IRIS_YIELD_TIMEOUT_MS	2000
+
+static DEFINE_MUTEX(sensor_claim_lock);
+static DECLARE_WAIT_QUEUE_HEAD(sensor_claim_wait);
+static unsigned long sensor_claims;	/* bit per sensor position */
+static int sensor_claim_waiters;
+
+static int fimc_is_sensor_claim(u32 position)
+{
+	int ret = 0;
+
+	mutex_lock(&sensor_claim_lock);
+	if (position == SENSOR_POSITION_SECURE) {
+		if ((sensor_claims & ~BIT(SENSOR_POSITION_SECURE)) || sensor_claim_waiters)
+			ret = -EBUSY;
+	} else if (sensor_claims & BIT(SENSOR_POSITION_SECURE)) {
+		sensor_claim_waiters++;
+		mutex_unlock(&sensor_claim_lock);
+		wait_event_timeout(sensor_claim_wait,
+				   !(READ_ONCE(sensor_claims) & BIT(SENSOR_POSITION_SECURE)),
+				   msecs_to_jiffies(IRIS_YIELD_TIMEOUT_MS));
+		mutex_lock(&sensor_claim_lock);
+		sensor_claim_waiters--;
+		if (sensor_claims & BIT(SENSOR_POSITION_SECURE))
+			ret = -EBUSY;
+	}
+	if (!ret)
+		sensor_claims |= BIT(position);
+	mutex_unlock(&sensor_claim_lock);
+
+	return ret;
+}
+
+static void fimc_is_sensor_unclaim(u32 position)
+{
+	mutex_lock(&sensor_claim_lock);
+	sensor_claims &= ~BIT(position);
+	mutex_unlock(&sensor_claim_lock);
+	wake_up_all(&sensor_claim_wait);
+}
+
+/* True while the iris must not run: a picture camera is on or wants to be. */
+bool fimc_is_sensor_iris_blocked(void)
+{
+	bool blocked;
+
+	mutex_lock(&sensor_claim_lock);
+	blocked = (sensor_claims & ~BIT(SENSOR_POSITION_SECURE)) || sensor_claim_waiters;
+	mutex_unlock(&sensor_claim_lock);
+
+	return blocked;
+}
+#else
+static int fimc_is_sensor_claim(u32 position)
+{
+	return 0;
+}
+
+static void fimc_is_sensor_unclaim(u32 position)
+{
+}
+#endif
+
 int fimc_is_sensor_close(struct fimc_is_device_sensor *device)
 {
 	int ret = 0;
@@ -1848,6 +1924,8 @@ int fimc_is_sensor_close(struct fimc_is_device_sensor *device)
 		merr("fimc_is_resource_put is fail", device);
 
 	clear_bit(device->position, &core->sensor_map);
+	if (test_bit(FIMC_IS_SENSOR_S_INPUT, &device->state))
+		fimc_is_sensor_unclaim(device->position);
 	clear_bit(FIMC_IS_SENSOR_OPEN, &device->state);
 	clear_bit(FIMC_IS_SENSOR_S_INPUT, &device->state);
 	clear_bit(FIMC_IS_SENSOR_S_CONFIG, &device->state);
@@ -1871,7 +1949,7 @@ int fimc_is_sensor_s_input(struct fimc_is_device_sensor *device,
 	int ret_smc = 0;
 #endif
 #endif
-	struct fimc_is_core *core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	struct fimc_is_core *core = fimc_is_get_core();
 	struct fimc_is_vender_specific *priv = core->vender.private_data;
 	struct v4l2_subdev *subdev_module;
 	struct v4l2_subdev *subdev_csi;
@@ -1886,6 +1964,7 @@ int fimc_is_sensor_s_input(struct fimc_is_device_sensor *device,
 	u32 sensor_index;
 	u32 module_count;
 	u32 sensor_id;
+	bool claimed = false;
 
 	FIMC_BUG(!device);
 	FIMC_BUG(!device->pdata);
@@ -1902,6 +1981,13 @@ int fimc_is_sensor_s_input(struct fimc_is_device_sensor *device,
 	module_enum = device->module_enum;
 	groupmgr = device->groupmgr;
 	group = &device->group_sensor;
+
+	ret = fimc_is_sensor_claim(input);
+	if (ret) {
+		mwarn("sensor position %d is busy", device, input);
+		goto p_err;
+	}
+	claimed = true;
 
 	ret = fimc_is_group_init(groupmgr, group, GROUP_INPUT_OTF, video_id, true);
 	if (ret) {
@@ -2261,6 +2347,8 @@ int fimc_is_sensor_s_input(struct fimc_is_device_sensor *device,
 	set_bit(FIMC_IS_SENSOR_S_INPUT, &device->state);
 
 p_err:
+	if (ret && claimed)
+		fimc_is_sensor_unclaim(input);
 #if defined(CONFIG_SECURE_CAMERA_USE)
 	if (ret && (device->pdata->scenario == SENSOR_SCENARIO_SECURE)) {
 #if !defined(USE_NONE_SECURED_CAMERA)
@@ -2343,6 +2431,12 @@ static int fimc_is_sensor_s_format(void *qdevice,
 	device->image.window.height = height;
 	device->image.window.o_height = height;
 
+	/*
+	 * The v4l2 core validates these before it calls the sub-device, so the
+	 * fields the 4.9 driver left uninitialized must be valid now.
+	 */
+	memset(&subdev_format, 0, sizeof(subdev_format));
+	subdev_format.which = V4L2_SUBDEV_FORMAT_ACTIVE;
 	subdev_format.format.code = format->pixelformat;
 	subdev_format.format.field = format->field;
 	subdev_format.format.width = width;
@@ -3580,12 +3674,11 @@ int fimc_is_sensor_runtime_suspend(struct device *dev)
 			mwarn("v4l2_csi_call(s_power) is fail(%d)", device, ret);
 	}
 
-	ret = fimc_is_sensor_g_module(device, &module);
-	if (ret) {
-		merr("fimc_is_sensor_g_module is fail(%d)", device, ret);
-		goto p_err;
-	}
-
+	/*
+	 * The clocks must be released even when no sensor module was selected
+	 * (a failed S_INPUT): a clock left on keeps its Q-channel busy and the
+	 * ISP power domain then cannot power down.
+	 */
 	ret = fimc_is_sensor_gpio_off(device);
 	if (ret)
 		mwarn("fimc_is_sensor_gpio_off is fail(%d)", device, ret);
@@ -3594,14 +3687,22 @@ int fimc_is_sensor_runtime_suspend(struct device *dev)
 	if (ret)
 		mwarn("fimc_is_sensor_iclk_off is fail(%d)", device, ret);
 
-	ret = fimc_is_sensor_mclk_off(device, device->pdata->scenario, module->pdata->mclk_ch);
-	if (ret)
-		mwarn("fimc_is_sensor_mclk_off is fail(%d)", device, ret);
+	ret = fimc_is_sensor_g_module(device, &module);
+	if (ret) {
+		mwarn("fimc_is_sensor_g_module is fail(%d)", device, ret);
+		module = NULL;
+	}
+
+	if (module) {
+		ret = fimc_is_sensor_mclk_off(device, device->pdata->scenario,
+					      module->pdata->mclk_ch);
+		if (ret)
+			mwarn("fimc_is_sensor_mclk_off is fail(%d)", device, ret);
+	}
 
 	v4l2_device_unregister_subdev(device->subdev_module);
 	device->subdev_module = NULL;
 
-p_err:
 #if defined(CONFIG_SECURE_CAMERA_USE)
 	if (device->pdata->scenario == SENSOR_SCENARIO_SECURE) {
 #if !defined(USE_NONE_SECURED_CAMERA)
@@ -3866,6 +3967,7 @@ static const struct of_device_id exynos_fimc_is_sensor_match[] = {
 MODULE_DEVICE_TABLE(of, exynos_fimc_is_sensor_match);
 
 static struct platform_driver fimc_is_sensor_driver = {
+	.probe = fimc_is_sensor_probe,
 	.driver = {
 		.name	= FIMC_IS_SENSOR_DEV_NAME,
 		.owner	= THIS_MODULE,
@@ -3885,6 +3987,7 @@ static struct platform_device_id fimc_is_sensor_driver_ids[] = {
 MODULE_DEVICE_TABLE(platform, fimc_is_sensor_driver_ids);
 
 static struct platform_driver fimc_is_sensor_driver = {
+	.probe = fimc_is_sensor_probe,
 	.id_table	= fimc_is_sensor_driver_ids,
 	.driver	  = {
 		.name	= FIMC_IS_SENSOR_DEV_NAME,
@@ -3898,8 +4001,7 @@ static int __init fimc_is_sensor_init(void)
 {
 	int ret;
 
-	ret = platform_driver_probe(&fimc_is_sensor_driver,
-		fimc_is_sensor_probe);
+	ret = platform_driver_register(&fimc_is_sensor_driver);
 	if (ret)
 		err("failed to probe %s driver: %d\n",
 			FIMC_IS_SENSOR_DEV_NAME, ret);

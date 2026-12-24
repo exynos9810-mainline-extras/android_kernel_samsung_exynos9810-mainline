@@ -127,7 +127,7 @@ static int fimc_is_mif_throttling_notifier(struct notifier_block *nb,
 	struct fimc_is_device_sensor *device = NULL;
 	int i;
 
-	core = (struct fimc_is_core *)dev_get_drvdata(fimc_is_dev);
+	core = fimc_is_get_core();
 	if (!core) {
 		err("core is null");
 		goto exit;
@@ -831,6 +831,15 @@ static ssize_t store_en_fixed_sensor(struct device *dev,
 #endif
 #endif
 
+#ifdef CONFIG_SECURE_CAMERA_USE
+static ssize_t iris_blocked_show(struct device *dev,
+				 struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%d\n", fimc_is_sensor_iris_blocked());
+}
+static DEVICE_ATTR_RO(iris_blocked);
+#endif
+
 static DEVICE_ATTR(en_clk_gate, 0644, show_en_clk_gate, store_en_clk_gate);
 static DEVICE_ATTR(clk_gate_mode, 0644, show_clk_gate_mode, store_clk_gate_mode);
 static DEVICE_ATTR(en_dvfs, 0644, show_en_dvfs, store_en_dvfs);
@@ -885,7 +894,7 @@ static struct attribute_group fimc_is_debug_attr_group = {
 	.attrs	= fimc_is_debug_entries,
 };
 
-static int __init fimc_is_probe(struct platform_device *pdev)
+static int fimc_is_probe(struct platform_device *pdev)
 {
 	struct exynos_platform_fimc_is *pdata;
 #if defined (ENABLE_IS_CORE) || defined (USE_MCUCTL)
@@ -905,6 +914,11 @@ static int __init fimc_is_probe(struct platform_device *pdev)
 
 	probe_info("%s:start(%ld, %ld)\n", __func__,
 		sizeof(struct fimc_is_core), sizeof(struct fimc_is_video_ctx));
+
+	ret = fimc_is_qos_probe(&pdev->dev);
+	if (ret)
+		return ret;
+	ret = -ENODEV;
 
 	core = kzalloc(sizeof(struct fimc_is_core), GFP_KERNEL);
 	if (!core) {
@@ -1277,6 +1291,11 @@ static int __init fimc_is_probe(struct platform_device *pdev)
 	sysfs_debug.pattern_fps = 0;
 
 	ret = sysfs_create_group(&core->pdev->dev.kobj, &fimc_is_debug_attr_group);
+#ifdef CONFIG_SECURE_CAMERA_USE
+	/* polled by the iris service, which must give way to the picture cameras */
+	if (device_create_file(&core->pdev->dev, &dev_attr_iris_blocked))
+		probe_err("cannot create iris_blocked\n");
+#endif
 
 	s = pinctrl_lookup_state(pdata->pinctrl, "release");
 
@@ -1406,6 +1425,7 @@ static const struct of_device_id exynos_fimc_is_match[] = {
 MODULE_DEVICE_TABLE(of, exynos_fimc_is_match);
 
 static struct platform_driver fimc_is_driver = {
+	.probe = fimc_is_probe,
 	.shutdown	= fimc_is_shutdown,
 	.driver = {
 		.name	= FIMC_IS_DRV_NAME,
@@ -1417,6 +1437,7 @@ static struct platform_driver fimc_is_driver = {
 
 #else
 static struct platform_driver fimc_is_driver = {
+	.probe = fimc_is_probe,
 	.driver = {
 		.name	= FIMC_IS_DRV_NAME,
 		.owner	= THIS_MODULE,
@@ -1424,7 +1445,7 @@ static struct platform_driver fimc_is_driver = {
 	}
 };
 #endif
-builtin_platform_driver_probe(fimc_is_driver, fimc_is_probe);
+builtin_platform_driver(fimc_is_driver);
 
 MODULE_AUTHOR("Gilyeon im<kilyeon.im@samsung.com>");
 MODULE_DESCRIPTION("Exynos FIMC_IS2 driver");
