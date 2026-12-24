@@ -70,4 +70,12 @@ source "drivers/nfc/st-nci/Kconfig"
 source "drivers/nfc/nxp-nci/Kconfig"
 source "drivers/nfc/s3fwrn5/Kconfig"
 source "drivers/nfc/st95hf/Kconfig"
+config SEC_NFC
+	tristate "Samsung S3NRN8x NFC transport for the vendor HAL"
+	depends on I2C && GPIOLIB && REGULATOR && COMMON_CLK
+	help
+	  Character device (/dev/sec-nfc) through which Samsung's Android NFC
+	  HAL drives the S3NRN8x controllers of Galaxy phones. The HAL runs
+	  the protocol itself; this does not register with the NFC subsystem.
+
 endmenu
