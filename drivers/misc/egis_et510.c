@@ -585,6 +585,8 @@ static struct platform_driver et510_driver = {
 	.driver = {
 		.name = "egis-et510",
 		.of_match_table = et510_of_match,
+		/* the HAL may be waiting on the device when it goes away */
+		.suppress_bind_attrs = true,
 		.pm = pm_sleep_ptr(&et510_pm_ops),
 	},
 };

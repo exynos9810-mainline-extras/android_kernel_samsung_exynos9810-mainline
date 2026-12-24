@@ -6643,6 +6643,8 @@ static struct platform_driver samsung_abox_driver = {
 		.owner = THIS_MODULE,
 		.of_match_table = of_match_ptr(samsung_abox_match),
 		.pm = &samsung_abox_pm,
+		/* its work items and child devices do not survive a detach by hand */
+		.suppress_bind_attrs = true,
 	},
 };
 

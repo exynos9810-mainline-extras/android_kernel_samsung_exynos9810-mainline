@@ -511,6 +511,8 @@ static struct i2c_driver sec_nfc_driver = {
 	.driver = {
 		.name = "sec-nfc",
 		.of_match_table = sec_nfc_of_match,
+		/* the HAL may be waiting on the device when it goes away */
+		.suppress_bind_attrs = true,
 		.pm = pm_sleep_ptr(&sec_nfc_pm_ops),
 	},
 };
