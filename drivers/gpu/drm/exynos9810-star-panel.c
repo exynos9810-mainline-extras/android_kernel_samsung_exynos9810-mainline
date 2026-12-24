@@ -66,17 +66,6 @@ static struct tp exynos9810_star_tp[EXYNOS9810_STAR_NR_TP] = {
 	},
 };
 
-static const unsigned int exynos9810_star_brightness[] = {
-	0, 7, 14, 21, 28, 35, 36, 38, 40, 42,
-	44, 46, 48, 50, 52, 54, 56, 57, 59, 61,
-	63, 65, 67, 69, 70, 72, 74, 76, 78, 80,
-	82, 84, 86, 88, 90, 92, 94, 96, 98, 100,
-	102, 104, 106, 108, 110, 112, 114, 116, 118, 120,
-	122, 124, 126, 128, 135, 142, 149, 157, 165, 174,
-	183, 193, 201, 210, 219, 223, 227, 230, 234, 238,
-	242, 246, 250, 255,
-};
-
 static const unsigned int exynos9810_star_luminance[] = {
 	2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
 	12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
@@ -278,8 +267,6 @@ int exynos9810_star_panel_calibrate(struct exynos9810_star_panel *panel,
 	if (panel->calibrated)
 		return 0;
 
-	static_assert(ARRAY_SIZE(exynos9810_star_brightness) ==
-		      EXYNOS9810_STAR_NR_LUMINANCE);
 	static_assert(ARRAY_SIZE(exynos9810_star_luminance) ==
 		      EXYNOS9810_STAR_NR_LUMINANCE);
 	static_assert(ARRAY_SIZE(exynos9810_star_aor) ==
@@ -327,15 +314,26 @@ exynos9810_star_panel_get_setting(const struct exynos9810_star_panel *panel,
 				  unsigned int brightness,
 				  struct exynos9810_star_setting *setting)
 {
-	unsigned int index;
+	unsigned int index, nits100;
 
 	if (!panel || !panel->calibrated || !setting)
 		return -ENODEV;
 
 	brightness = min_t(unsigned int, brightness,
 			   EXYNOS9810_STAR_MAX_BRIGHTNESS);
+	/*
+	 * Equal steps of the level are equal steps of light, from the dimmest
+	 * to the brightest table entry: userspace applies the perceptual curve.
+	 * In hundredths of a nit, take the nearest entry.
+	 */
+	nits100 = exynos9810_star_luminance[0] * 100 +
+		  brightness * 100 *
+		  (exynos9810_star_luminance[EXYNOS9810_STAR_NR_LUMINANCE - 1] -
+		   exynos9810_star_luminance[0]) /
+		  EXYNOS9810_STAR_MAX_BRIGHTNESS;
 	for (index = 0; index < EXYNOS9810_STAR_NR_LUMINANCE - 1; index++)
-		if (brightness <= exynos9810_star_brightness[index])
+		if (2 * nits100 <= 100 * (exynos9810_star_luminance[index] +
+					  exynos9810_star_luminance[index + 1]))
 			break;
 
 	setting->gamma = panel->gamma[index];
