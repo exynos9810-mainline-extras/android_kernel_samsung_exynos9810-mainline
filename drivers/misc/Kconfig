@@ -650,7 +650,7 @@ source "drivers/misc/issei/Kconfig"
 
 config MAX77705_USBC
 	tristate "Maxim MAX77705 USB-C controller (USB data path)"
-	depends on MFD_MAX77705 && I2C
+	depends on MFD_MAX77705 && I2C && TYPEC
 	select REGMAP_I2C
 	help
 	  Routes the USB data lines of boards using the MAX77705 (Samsung Galaxy

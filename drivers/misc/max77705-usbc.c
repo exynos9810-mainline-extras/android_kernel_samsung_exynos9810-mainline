@@ -7,9 +7,13 @@
  * I2C address 0x25. Before the SoC's D+/D- pair is connected to the cable the
  * "COMMAND_CONTROL1" opcode has to be sent to route the switch to the AP.
  *
+ * The port is reported to the Type-C class as a sink and USB device, so that
+ * userspace knows the role of the cable. Host mode is not wired up yet.
+ *
  * Register/opcode layout derived from the Samsung 4.9 driver
  * (drivers/muic/max77705-muic.c, drivers/ccic/max77705_usbc.c).
  */
+#include <linux/bitfield.h>
 #include <linux/bits.h>
 #include <linux/i2c.h>
 #include <linux/interrupt.h>
@@ -18,6 +22,7 @@
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
+#include <linux/usb/typec.h>
 
 #define USBC_I2C_ADDR			0x25
 
@@ -48,15 +53,28 @@
 #define COM_UART			0x9b
 
 #define UIC_INT_APCMDRES		BIT(7)
+#define CC_INT_CCSTAT			BIT(0)
 #define BC_STATUS_VBUSDET		BIT(7)
 #define BC_STATUS_CHGTYP_MASK		GENMASK(1, 0)
 #define BC_STATUS_PRCHGTYP_MASK		GENMASK(5, 3)
+#define CC_STATUS0_CCSTAT_MASK		GENMASK(2, 0)
+#define CC_STATUS0_CCISTAT_MASK		GENMASK(5, 4)
+
+/* CCStat: what is attached, named after our own role */
+#define CCSTAT_SINK			1
+#define CCSTAT_SOURCE			2
+
+/* CCIStat: the current the source advertises */
+#define CCISTAT_1_5A			2
+#define CCISTAT_3_0A			3
 
 struct max77705_usbc {
 	struct device *dev;
 	struct regmap *map;
 	struct mutex lock;
 	bool path_usb;
+	struct typec_port *port;
+	struct typec_partner *partner;
 };
 
 static const struct regmap_config max77705_usbc_regmap = {
@@ -95,6 +113,39 @@ static int max77705_usbc_set_path(struct max77705_usbc *u, u8 path)
 	return ret;
 }
 
+static void max77705_usbc_update_port(struct max77705_usbc *u, unsigned int cc0, bool vbus)
+{
+	unsigned int ccstat = FIELD_GET(CC_STATUS0_CCSTAT_MASK, cc0);
+	struct typec_partner_desc desc = { };
+	bool attached;
+
+	/* VBUS covers cables whose CC resistor the controller does not report */
+	attached = ccstat == CCSTAT_SINK || (vbus && ccstat != CCSTAT_SOURCE);
+
+	switch (FIELD_GET(CC_STATUS0_CCISTAT_MASK, cc0)) {
+	case CCISTAT_1_5A:
+		typec_set_pwr_opmode(u->port, TYPEC_PWR_MODE_1_5A);
+		break;
+	case CCISTAT_3_0A:
+		typec_set_pwr_opmode(u->port, TYPEC_PWR_MODE_3_0A);
+		break;
+	default:
+		typec_set_pwr_opmode(u->port, TYPEC_PWR_MODE_USB);
+		break;
+	}
+
+	if (attached && !u->partner) {
+		u->partner = typec_register_partner(u->port, &desc);
+		if (IS_ERR(u->partner)) {
+			dev_err(u->dev, "cannot register partner: %pe\n", u->partner);
+			u->partner = NULL;
+		}
+	} else if (!attached && u->partner) {
+		typec_unregister_partner(u->partner);
+		u->partner = NULL;
+	}
+}
+
 static void max77705_usbc_report(struct max77705_usbc *u, const char *why, unsigned int uic_int)
 {
 	unsigned int st1 = 0, st2 = 0, bc = 0, cc0 = 0, cc1 = 0;
@@ -115,6 +166,8 @@ static void max77705_usbc_report(struct max77705_usbc *u, const char *why, unsig
 	} else if (!(bc & BC_STATUS_VBUSDET)) {
 		u->path_usb = false;
 	}
+
+	max77705_usbc_update_port(u, cc0, bc & BC_STATUS_VBUSDET);
 }
 
 static irqreturn_t max77705_usbc_irq(int irq, void *data)
@@ -134,11 +187,25 @@ static irqreturn_t max77705_usbc_irq(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
+static void max77705_usbc_unregister_port(void *data)
+{
+	struct max77705_usbc *u = data;
+
+	if (u->partner)
+		typec_unregister_partner(u->partner);
+	typec_unregister_port(u->port);
+}
+
 static int max77705_usbc_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct i2c_client *parent = to_i2c_client(dev->parent);
 	struct i2c_client *usbc;
+	struct typec_capability cap = {
+		.type = TYPEC_PORT_SNK,
+		.data = TYPEC_PORT_UFP,
+		.revision = USB_TYPEC_REV_1_2,
+	};
 	struct max77705_usbc *u;
 	unsigned int hw, fw;
 	int irq, ret;
@@ -163,8 +230,15 @@ static int max77705_usbc_probe(struct platform_device *pdev)
 	regmap_read(u->map, REG_UIC_FW_REV, &fw);
 	dev_info(dev, "UIC hw rev %#x fw rev %#x\n", hw, fw);
 
-	/* Only the generic UIC interrupt is of interest; CC/PD/VDM details stay masked for now */
-	regmap_write(u->map, REG_CC_INT_M, 0xff);
+	u->port = typec_register_port(dev, &cap);
+	if (IS_ERR(u->port))
+		return dev_err_probe(dev, PTR_ERR(u->port), "cannot register Type-C port\n");
+	ret = devm_add_action_or_reset(dev, max77705_usbc_unregister_port, u);
+	if (ret)
+		return ret;
+
+	/* Attach and detach from the CC side; PD and VDM details stay masked for now */
+	regmap_write(u->map, REG_CC_INT_M, 0xff & ~CC_INT_CCSTAT);
 	regmap_write(u->map, REG_PD_INT_M, 0xff);
 	regmap_write(u->map, REG_VDM_INT_M, 0xff);
 	regmap_write(u->map, REG_UIC_INT_M, 0x04);
