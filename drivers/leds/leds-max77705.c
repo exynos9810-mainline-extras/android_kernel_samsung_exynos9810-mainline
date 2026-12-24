@@ -16,6 +16,9 @@
 
 #define MAX77705_LED_NUM_LEDS			4
 #define MAX77705_LED_EN_MASK			GENMASK(1, 0)
+/* values of a channel's field in LEDEN */
+#define MAX77705_LED_EN_STEADY			1
+#define MAX77705_LED_EN_BLINK			2
 #define MAX77705_LED_MAX_BRIGHTNESS		0xff
 #define MAX77705_LED_EN_SHIFT(reg)		(reg * MAX77705_RGBLED_EN_WIDTH)
 #define MAX77705_LED_REG_BRIGHTNESS(reg)	(reg + MAX77705_RGBLED_REG_LED0BRT)
@@ -26,6 +29,7 @@ struct max77705_led {
 	struct regmap *regmap;
 
 	struct mc_subled *subled_info;
+	bool blinking;
 };
 
 static const struct regmap_config max77705_leds_regmap_config = {
@@ -35,11 +39,10 @@ static const struct regmap_config max77705_leds_regmap_config = {
 	.max_register = MAX77705_LED_REG_END,
 };
 
-static int max77705_rgb_blink(struct led_classdev *cdev,
-				unsigned long *delay_on,
-				unsigned long *delay_off)
+static int max77705_rgb_blink(struct regmap *regmap,
+			      unsigned long *delay_on,
+			      unsigned long *delay_off)
 {
-	struct max77705_led *led = container_of(cdev, struct max77705_led, cdev);
 	int value, on_value, off_value;
 
 	if (*delay_on < MAX77705_RGB_DELAY_100_STEP)
@@ -62,51 +65,54 @@ static int max77705_rgb_blink(struct led_classdev *cdev,
 	else if (*delay_off < MAX77705_RGB_DELAY_500_STEP_LIM)
 		off_value = *delay_off / MAX77705_RGB_DELAY_500_STEP;
 	else if (*delay_off < MAX77705_RGB_DELAY_1000_STEP_LIM)
-		off_value = (*delay_off - MAX77705_RGB_DELAY_1000_STEP_LIM) /
+		off_value = (*delay_off - MAX77705_RGB_DELAY_500_STEP_LIM) /
 				MAX77705_RGB_DELAY_1000_STEP +
 				MAX77705_RGB_DELAY_500_STEP_COUNT;
 	else if (*delay_off < MAX77705_RGB_DELAY_2000_STEP_LIM)
-		off_value = (*delay_off - MAX77705_RGB_DELAY_2000_STEP_LIM) /
+		off_value = (*delay_off - MAX77705_RGB_DELAY_1000_STEP_LIM) /
 				MAX77705_RGB_DELAY_2000_STEP +
 				MAX77705_RGB_DELAY_1000_STEP_COUNT;
 	else
 		off_value = 15;
 
 	value = on_value | off_value;
-	return regmap_write(led->regmap, MAX77705_RGBLED_REG_LEDBLNK, value);
+	return regmap_write(regmap, MAX77705_RGBLED_REG_LEDBLNK, value);
 }
 
-static int max77705_led_brightness_set(struct regmap *regmap, struct mc_subled *subled,
-				int num_colors)
+/* The chip blinks until told not to, switching the LED off does not do it */
+static int max77705_led_apply(struct max77705_led *led, struct mc_subled *subled,
+			      int num_colors, enum led_brightness brightness)
 {
+	unsigned int mode = led->blinking ? MAX77705_LED_EN_BLINK : MAX77705_LED_EN_STEADY;
 	int ret;
 
-	for (int i = 0; i < num_colors; i++) {
-		unsigned int channel, brightness;
-
-		channel = subled[i].channel;
-		brightness = subled[i].brightness;
-
-		if (brightness == LED_OFF) {
-			/* Flash OFF */
-			ret = regmap_update_bits(regmap,
-					MAX77705_RGBLED_REG_LEDEN,
-					MAX77705_LED_EN_MASK << MAX77705_LED_EN_SHIFT(channel), 0);
-		} else {
-			/* Set current */
-			ret = regmap_write(regmap, MAX77705_LED_REG_BRIGHTNESS(channel),
-					brightness);
-			if (ret < 0)
-				return ret;
-
-			ret = regmap_update_bits(regmap,
-					MAX77705_RGBLED_REG_LEDEN,
-					LED_ON << MAX77705_LED_EN_SHIFT(channel),
-					MAX77705_LED_EN_MASK << MAX77705_LED_EN_SHIFT(channel));
-		}
+	if (brightness == LED_OFF && led->blinking) {
+		ret = regmap_write(led->regmap, MAX77705_RGBLED_REG_LEDBLNK, 0);
+		if (ret)
+			return ret;
+		led->blinking = false;
 	}
 
-	return ret;
+	for (int i = 0; i < num_colors; i++) {
+		unsigned int channel = subled[i].channel;
+		unsigned int value = subled[i].brightness;
+
+		if (value) {
+			/* Set current */
+			ret = regmap_write(led->regmap, MAX77705_LED_REG_BRIGHTNESS(channel),
+					   value);
+			if (ret)
+				return ret;
+		}
+
+		ret = regmap_update_bits(led->regmap, MAX77705_RGBLED_REG_LEDEN,
+					 MAX77705_LED_EN_MASK << MAX77705_LED_EN_SHIFT(channel),
+					 (value ? mode : 0) << MAX77705_LED_EN_SHIFT(channel));
+		if (ret)
+			return ret;
+	}
+
+	return 0;
 }
 
 static int max77705_led_brightness_set_single(struct led_classdev *cdev,
@@ -116,7 +122,7 @@ static int max77705_led_brightness_set_single(struct led_classdev *cdev,
 
 	led->subled_info->brightness = brightness;
 
-	return max77705_led_brightness_set(led->regmap, led->subled_info, 1);
+	return max77705_led_apply(led, led->subled_info, 1, brightness);
 }
 
 static int max77705_led_brightness_set_multi(struct led_classdev *cdev,
@@ -127,7 +133,49 @@ static int max77705_led_brightness_set_multi(struct led_classdev *cdev,
 
 	led_mc_calc_color_components(mcdev, brightness);
 
-	return max77705_led_brightness_set(led->regmap, led->mcdev.subled_info, mcdev->num_colors);
+	return max77705_led_apply(led, led->mcdev.subled_info, mcdev->num_colors, brightness);
+}
+
+static int max77705_led_blink_set(struct led_classdev *cdev, struct max77705_led *led,
+				  unsigned long *delay_on, unsigned long *delay_off)
+{
+	int ret;
+
+	if (!*delay_on && !*delay_off)
+		*delay_on = *delay_off = 500;
+
+	/* never on or never off is not blinking, leave that to the LED core */
+	if (!*delay_on || !*delay_off)
+		return -EINVAL;
+
+	ret = max77705_rgb_blink(led->regmap, delay_on, delay_off);
+	if (ret)
+		return ret;
+
+	led->blinking = true;
+	if (!cdev->brightness)
+		cdev->brightness = cdev->max_brightness;
+
+	return cdev->brightness_set_blocking(cdev, cdev->brightness);
+}
+
+static int max77705_led_blink_set_single(struct led_classdev *cdev,
+					 unsigned long *delay_on,
+					 unsigned long *delay_off)
+{
+	struct max77705_led *led = container_of(cdev, struct max77705_led, cdev);
+
+	return max77705_led_blink_set(cdev, led, delay_on, delay_off);
+}
+
+static int max77705_led_blink_set_multi(struct led_classdev *cdev,
+					unsigned long *delay_on,
+					unsigned long *delay_off)
+{
+	struct led_classdev_mc *mcdev = lcdev_to_mccdev(cdev);
+	struct max77705_led *led = container_of(mcdev, struct max77705_led, mcdev);
+
+	return max77705_led_blink_set(cdev, led, delay_on, delay_off);
 }
 
 static int max77705_parse_subled(struct device *dev, struct fwnode_handle *np,
@@ -188,7 +236,7 @@ static int max77705_add_led(struct device *dev, struct regmap *regmap, struct fw
 		cdev = &led->mcdev.led_cdev;
 		cdev->max_brightness = MAX77705_LED_MAX_BRIGHTNESS;
 		cdev->brightness_set_blocking = max77705_led_brightness_set_multi;
-		cdev->blink_set = max77705_rgb_blink;
+		cdev->blink_set = max77705_led_blink_set_multi;
 
 		fwnode_for_each_child_node_scoped(np, child) {
 			ret = max77705_parse_subled(dev, child, &info[i]);
@@ -201,13 +249,12 @@ static int max77705_add_led(struct device *dev, struct regmap *regmap, struct fw
 
 		led->mcdev.subled_info = info;
 		led->mcdev.num_colors = num_channels;
-		led->cdev = *cdev;
 
 		ret = devm_led_classdev_multicolor_register_ext(dev, &led->mcdev, &init_data);
 		if (ret)
 			return ret;
 
-		ret = max77705_led_brightness_set_multi(&led->cdev, LED_OFF);
+		ret = max77705_led_brightness_set_multi(cdev, LED_OFF);
 		if (ret)
 			return ret;
 	} else {
@@ -219,7 +266,7 @@ static int max77705_add_led(struct device *dev, struct regmap *regmap, struct fw
 
 		led->subled_info = info;
 		led->cdev.brightness_set_blocking = max77705_led_brightness_set_single;
-		led->cdev.blink_set = max77705_rgb_blink;
+		led->cdev.blink_set = max77705_led_blink_set_single;
 		led->cdev.max_brightness = MAX77705_LED_MAX_BRIGHTNESS;
 
 		ret = devm_led_classdev_register_ext(dev, &led->cdev, &init_data);
