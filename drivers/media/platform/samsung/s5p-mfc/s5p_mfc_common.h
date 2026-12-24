@@ -194,6 +194,7 @@ struct s5p_mfc_buf {
  * struct s5p_mfc_pm - power management data structure
  */
 struct s5p_mfc_pm {
+	struct clk	*mif;	/* memory clock to ask a minimum of, may be NULL */
 	struct clk	*clock_gate;
 	const char * const *clk_names;
 	struct clk	*clocks[MFC_MAX_CLOCKS];
@@ -234,6 +235,14 @@ struct s5p_mfc_variant {
 	const char	*clk_names[MFC_MAX_CLOCKS];
 	int		num_clocks;
 	bool		use_clock_gating;
+	/* decoder node number, the encoder takes the next one; 0 for any */
+	int		video_nr;
+	/*
+	 * Non-zero for a firmware that rejects buffers below its own base
+	 * address: the number of address bits its memory is allocated in.
+	 */
+	unsigned int	fw_iova_bits;
+	unsigned int	buf_iova_bits;
 };
 
 /**
@@ -629,6 +638,8 @@ struct s5p_mfc_codec_ops {
  * @stride:		size of stride for all planes
  */
 struct s5p_mfc_ctx {
+	u8 streaming_queues;	/* which queues are streaming, for the QoS */
+
 	struct s5p_mfc_dev *dev;
 	struct v4l2_fh fh;
 
@@ -673,6 +684,8 @@ struct s5p_mfc_ctx {
 
 	struct s5p_mfc_priv_buf bank1;
 	struct s5p_mfc_priv_buf bank2;
+	/* allocates the encoder's bank1, which may not be done from the interrupt */
+	struct work_struct enc_alloc_work;
 
 	enum s5p_mfc_queue_state capture_state;
 	enum s5p_mfc_queue_state output_state;
@@ -807,5 +820,7 @@ void s5p_mfc_cleanup_queue(struct list_head *lh, struct vb2_queue *vq);
 					MFC_V12_BIT)
 
 #define MFC_V10PLUS_BITS	(MFC_V10_BIT | MFC_V12_BIT)
+
+void s5p_mfc_sync_import(struct vb2_buffer *vb, bool for_cpu);
 
 #endif /* S5P_MFC_COMMON_H_ */

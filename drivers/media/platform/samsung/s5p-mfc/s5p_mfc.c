@@ -29,6 +29,7 @@
 #include "s5p_mfc_intr.h"
 #include "s5p_mfc_iommu.h"
 #include "s5p_mfc_opr.h"
+#include "s5p_mfc_opr_v6.h"
 #include "s5p_mfc_cmd.h"
 #include "s5p_mfc_pm.h"
 
@@ -352,10 +353,15 @@ static void s5p_mfc_handle_frame_new(struct s5p_mfc_ctx *ctx, unsigned int err)
 			else
 				dst_buf->b->field =
 							V4L2_FIELD_INTERLACED;
-			vb2_set_plane_payload(&dst_buf->b->vb2_buf, 0,
+			if (ctx->dst_fmt->num_planes == 1) {
+				vb2_set_plane_payload(&dst_buf->b->vb2_buf, 0,
+						ctx->luma_size + ctx->chroma_size);
+			} else {
+				vb2_set_plane_payload(&dst_buf->b->vb2_buf, 0,
 						ctx->luma_size);
-			vb2_set_plane_payload(&dst_buf->b->vb2_buf, 1,
+				vb2_set_plane_payload(&dst_buf->b->vb2_buf, 1,
 						ctx->chroma_size);
+			}
 			clear_bit(dst_buf->b->vb2_buf.index,
 							&ctx->dec_dst_flag);
 
@@ -540,10 +546,24 @@ static void s5p_mfc_handle_seq_done(struct s5p_mfc_ctx *ctx,
 		if (FW_HAS_E_MIN_SCRATCH_BUF(dev))
 			ctx->scratch_buf_size = s5p_mfc_hw_call(dev->mfc_ops,
 						get_min_scratch_buf_size, dev);
-		if (ctx->img_width == 0 || ctx->img_height == 0)
+		if (ctx->img_width == 0 || ctx->img_height == 0) {
 			ctx->state = MFCINST_ERROR;
-		else
+		} else {
+			static const struct v4l2_event ev_src_ch = {
+				.type = V4L2_EVENT_SOURCE_CHANGE,
+				.u.src_change.changes =
+					V4L2_EVENT_SRC_CH_RESOLUTION,
+			};
+			bool first = ctx->state == MFCINST_GOT_INST;
+
 			ctx->state = MFCINST_HEAD_PARSED;
+			/*
+			 * A stateful decoder client waits for this before it
+			 * sets up the capture queue.
+			 */
+			if (first)
+				v4l2_event_queue_fh(&ctx->fh, &ev_src_ch);
+		}
 
 		if ((ctx->codec_mode == S5P_MFC_CODEC_H264_DEC ||
 			ctx->codec_mode == S5P_MFC_CODEC_H264_MVC_DEC) &&
@@ -558,6 +578,10 @@ static void s5p_mfc_handle_seq_done(struct s5p_mfc_ctx *ctx,
 				ctx->head_processed = 0;
 			else
 				ctx->head_processed = 1;
+		} else if (ctx->codec_mode == S5P_MFC_CODEC_VP8_DEC ||
+			   ctx->codec_mode == S5P_MFC_CODEC_VP9_DEC) {
+			/* the header is part of a keyframe, decode it too */
+			ctx->head_processed = 0;
 		} else {
 			ctx->head_processed = 1;
 		}
@@ -631,6 +655,7 @@ static void s5p_mfc_handle_stream_complete(struct s5p_mfc_ctx *ctx)
 		list_del(&mb_entry->list);
 		ctx->dst_queue_cnt--;
 		vb2_set_plane_payload(&mb_entry->b->vb2_buf, 0, 0);
+		mb_entry->b->flags |= V4L2_BUF_FLAG_LAST;
 		vb2_buffer_done(&mb_entry->b->vb2_buf, VB2_BUF_STATE_DONE);
 	}
 
@@ -778,6 +803,42 @@ irq_cleanup_hw:
 	return IRQ_HANDLED;
 }
 
+/*
+ * vb2 leaves the caches of an imported buffer to whoever fills it, and Android
+ * writes bitstreams and frames into cached DMA-BUF heap buffers without ever
+ * syncing them. The device would read what was in memory before, and the CPU
+ * what was in its cache before the device wrote.
+ */
+void s5p_mfc_sync_import(struct vb2_buffer *vb, bool for_cpu)
+{
+	struct s5p_mfc_ctx *ctx = vb2_get_drv_priv(vb->vb2_queue);
+	struct device *dev = ctx->dev->mem_dev[BANK_L_CTX];
+	unsigned int plane;
+
+	if (vb->memory != VB2_MEMORY_DMABUF)
+		return;
+
+	for (plane = 0; plane < vb->num_planes; plane++) {
+		dma_addr_t addr = vb2_dma_contig_plane_dma_addr(vb, plane);
+		size_t left = vb2_get_plane_payload(vb, plane);
+
+		/* contiguous for the device, not for the CPU: one page at a time */
+		while (left) {
+			size_t len = min_t(size_t, left,
+					   PAGE_SIZE - offset_in_page(addr));
+
+			if (for_cpu)
+				dma_sync_single_for_cpu(dev, addr, len,
+							DMA_BIDIRECTIONAL);
+			else
+				dma_sync_single_for_device(dev, addr, len,
+							   DMA_BIDIRECTIONAL);
+			addr += len;
+			left -= len;
+		}
+	}
+}
+
 /* Open an MFC node */
 static int s5p_mfc_open(struct file *file)
 {
@@ -800,6 +861,7 @@ static int s5p_mfc_open(struct file *file)
 		goto err_alloc;
 	}
 	init_waitqueue_head(&ctx->queue);
+	INIT_WORK(&ctx->enc_alloc_work, s5p_mfc_enc_alloc_work);
 	v4l2_fh_init(&ctx->fh, vdev);
 	v4l2_fh_add(&ctx->fh, file);
 	ctx->dev = dev;
@@ -877,9 +939,14 @@ static int s5p_mfc_open(struct file *file)
 	q = &ctx->vq_dst;
 	q->type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
 	q->drv_priv = ctx;
+	/*
+	 * The device reads back what it writes and writes to what it is fed:
+	 * reference frames, and the bitstream while it is being parsed.
+	 */
+	q->bidirectional = 1;
 	q->lock = &dev->mfc_mutex;
 	if (vdev == dev->vfd_dec) {
-		q->io_modes = VB2_MMAP;
+		q->io_modes = VB2_MMAP | VB2_DMABUF;
 		q->ops = get_dec_queue_ops();
 	} else if (vdev == dev->vfd_enc) {
 		q->io_modes = VB2_MMAP | VB2_USERPTR | VB2_DMABUF;
@@ -904,9 +971,10 @@ static int s5p_mfc_open(struct file *file)
 	q = &ctx->vq_src;
 	q->type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
 	q->drv_priv = ctx;
+	q->bidirectional = 1;
 	q->lock = &dev->mfc_mutex;
 	if (vdev == dev->vfd_dec) {
-		q->io_modes = VB2_MMAP;
+		q->io_modes = VB2_MMAP | VB2_DMABUF;
 		q->ops = get_dec_queue_ops();
 	} else if (vdev == dev->vfd_enc) {
 		q->io_modes = VB2_MMAP | VB2_USERPTR | VB2_DMABUF;
@@ -1014,10 +1082,12 @@ static int s5p_mfc_release(struct file *file)
 	/* vdev is gone if dev is null */
 	if (dev)
 		v4l2_fh_exit(&ctx->fh);
-	kfree(ctx);
 	mfc_debug_leave();
 	if (dev)
 		mutex_unlock(&dev->mfc_mutex);
+	/* it takes mfc_mutex, so wait for it outside */
+	cancel_work_sync(&ctx->enc_alloc_work);
+	kfree(ctx);
 
 	return 0;
 }
@@ -1219,6 +1289,8 @@ static int s5p_mfc_configure_common_memory(struct s5p_mfc_dev *mfc_dev)
 {
 	struct device *dev = &mfc_dev->plat_dev->dev;
 	unsigned long mem_size = SZ_4M;
+	void *top_virt = NULL;
+	dma_addr_t top_dma;
 
 	if (IS_ENABLED(CONFIG_DMA_CMA) || exynos_is_iommu_available(dev))
 		mem_size = SZ_8M;
@@ -1230,8 +1302,30 @@ static int s5p_mfc_configure_common_memory(struct s5p_mfc_dev *mfc_dev)
 	if (!mfc_dev->mem_bitmap)
 		return -ENOMEM;
 
+	/*
+	 * IOVA is handed out from the top. Keep the firmware low, so that the
+	 * buffers allocated later all end up above it. The allocator resumes
+	 * its downward search at the last allocation; freeing a block that was
+	 * taken from the top beforehand (too large for the IOVA caches) makes
+	 * it start at the top again.
+	 */
+	if (mfc_dev->variant->fw_iova_bits && exynos_is_iommu_available(dev)) {
+		top_virt = dma_alloc_coherent(dev, SZ_1M, &top_dma, GFP_KERNEL);
+		if (!top_virt) {
+			bitmap_free(mfc_dev->mem_bitmap);
+			return -ENOMEM;
+		}
+		dma_set_mask_and_coherent(dev,
+				DMA_BIT_MASK(mfc_dev->variant->fw_iova_bits));
+	}
+
 	mfc_dev->mem_virt = dma_alloc_coherent(dev, mem_size,
 					       &mfc_dev->mem_base, GFP_KERNEL);
+	/* the firmware takes no buffer address near the top of the 32-bit range */
+	dma_set_mask_and_coherent(dev,
+			DMA_BIT_MASK(mfc_dev->variant->buf_iova_bits ?: 32));
+	if (top_virt)
+		dma_free_coherent(dev, SZ_1M, top_virt, top_dma);
 	if (!mfc_dev->mem_virt) {
 		bitmap_free(mfc_dev->mem_bitmap);
 		dev_err(dev, "failed to preallocate %ld MiB for the firmware and context buffers\n",
@@ -1411,7 +1505,8 @@ static int s5p_mfc_probe(struct platform_device *pdev)
 	s5p_mfc_init_regs(dev);
 
 	/* Register decoder and encoder */
-	ret = video_register_device(dev->vfd_dec, VFL_TYPE_VIDEO, 0);
+	ret = video_register_device(dev->vfd_dec, VFL_TYPE_VIDEO,
+				    dev->variant->video_nr);
 	if (ret) {
 		v4l2_err(&dev->v4l2_dev, "Failed to register video device\n");
 		goto err_dec_reg;
@@ -1419,7 +1514,9 @@ static int s5p_mfc_probe(struct platform_device *pdev)
 	v4l2_info(&dev->v4l2_dev,
 		  "decoder registered as /dev/video%d\n", dev->vfd_dec->num);
 
-	ret = video_register_device(dev->vfd_enc, VFL_TYPE_VIDEO, 0);
+	ret = video_register_device(dev->vfd_enc, VFL_TYPE_VIDEO,
+				    dev->variant->video_nr ?
+				    dev->variant->video_nr + 1 : 0);
 	if (ret) {
 		v4l2_err(&dev->v4l2_dev, "Failed to register video device\n");
 		goto err_enc_reg;
@@ -1705,6 +1802,23 @@ static struct s5p_mfc_variant mfc_drvdata_v12 = {
 	.num_clocks	= 1,
 };
 
+/* the v12 of the Exynos9810, with the firmware Samsung ships for it */
+static struct s5p_mfc_variant mfc_drvdata_exynos9810 = {
+	.version	= MFC_VERSION_V12,
+	.version_bit	= MFC_V12_BIT,
+	.port_num	= MFC_NUM_PORTS_V12,
+	.buf_size	= &buf_size_v12,
+	.fw_name[0]	= "mfc_fw.bin",
+	.clk_names	= {"mfc"},
+	.num_clocks	= 1,
+	/* where the stock kernel puts them, ueventd goes by the number */
+	.video_nr	= 6,
+	/* the firmware and context buffers go below 512 MiB */
+	.fw_iova_bits	= 29,
+	/* and everything else below 2 GiB */
+	.buf_iova_bits	= 31,
+};
+
 static const struct of_device_id exynos_mfc_match[] = {
 	{
 		.compatible = "samsung,mfc-v5",
@@ -1730,6 +1844,9 @@ static const struct of_device_id exynos_mfc_match[] = {
 	}, {
 		.compatible = "tesla,fsd-mfc",
 		.data = &mfc_drvdata_v12,
+	}, {
+		.compatible = "samsung,exynos9810-mfc",
+		.data = &mfc_drvdata_exynos9810,
 	},
 	{},
 };
