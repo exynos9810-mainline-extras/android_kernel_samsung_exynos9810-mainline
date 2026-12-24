@@ -75,4 +75,7 @@ obj-$(CONFIG_INTEL_SSEI)	+= issei/
 obj-$(CONFIG_PKVM_SMC_FILTER)	+= pkvm-smc/
 obj-$(CONFIG_PKVM_IOMMU_TEMPLATE) += pkvm-iommu-temp/
 obj-$(CONFIG_MAX77705_USBC)	+= max77705-usbc.o
+obj-$(CONFIG_SENSORS_SSP_BCM477X)	+= ssp_bbd/
+obj-$(CONFIG_BCM477X_GNSS)	+= bcm477x-gnss.o
+bcm477x-gnss-y			:= bcm477x.o bcm477x-hub.o
 obj-$(CONFIG_FINGERPRINT_EGIS_ET510) += egis_et510.o
