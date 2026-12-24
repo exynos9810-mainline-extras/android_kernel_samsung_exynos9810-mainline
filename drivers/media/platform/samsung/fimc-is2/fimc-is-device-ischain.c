@@ -11,6 +11,7 @@
  */
 
 #include <linux/module.h>
+#include <linux/soc/samsung/exynos9810-bts.h>
 #include <linux/soc/samsung/exynos9810-cpufreq.h>
 #include <linux/delay.h>
 #include <linux/kernel.h>
@@ -2172,6 +2173,7 @@ int fimc_is_ischain_runtime_suspend(struct device *dev)
 	info("FIMC_IS runtime suspend in\n");
 
 	CALL_MEMOP(mem, suspend, mem->default_ctx);
+	exynos9810_bts_set_camera(false);
 	exynos9810_boost_release();
 
 #if defined(CONFIG_FIMC_IS_BUS_DEVFREQ) && defined(CONFIG_EXYNOS_BTS)
@@ -2265,6 +2267,7 @@ int fimc_is_ischain_runtime_resume(struct device *dev)
 	 * hang the system in stop_machine(), cause not yet known.
 	 */
 	exynos9810_boost_hold();
+	exynos9810_bts_set_camera(true);
 
 	ret = fimc_is_ischain_runtime_resume_pre(dev);
 	if (ret) {
@@ -2344,8 +2347,10 @@ int fimc_is_ischain_runtime_resume(struct device *dev)
 
 p_err:
 	/* a failed resume is not followed by a suspend */
-	if (ret)
+	if (ret) {
+		exynos9810_bts_set_camera(false);
 		exynos9810_boost_release();
+	}
 	info("FIMC-IS runtime resume out\n");
 	return ret;
 }

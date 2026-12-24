@@ -905,6 +905,17 @@
 			#iommu-cells = <0>;
 		};
 
+		bus-shaper@1b000000 {
+			compatible = "samsung,exynos9810-bts";
+			reg = <0x1b000000 0x200000>, <0x1a000000 0x1000>,
+			      <0x1a894000 0x1000>, <0x1a8a4000 0x1000>,
+			      <0x1b830000 0x1000>, <0x1b930000 0x1000>,
+			      <0x1ba30000 0x1000>, <0x1bb30000 0x1000>,
+			      <0x1a880000 0x1000>;
+			reg-names = "trex", "sci", "irps0", "irps1",
+				    "smc0", "smc1", "smc2", "smc3", "cp";
+		};
+
 		mfc: video-codec@178d0000 {
 			compatible = "samsung,exynos9810-mfc";
 			reg = <0x178d0000 0x10000>;
