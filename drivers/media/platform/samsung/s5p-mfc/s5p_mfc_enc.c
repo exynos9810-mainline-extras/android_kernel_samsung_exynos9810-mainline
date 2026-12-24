@@ -26,6 +26,7 @@
 #include "s5p_mfc_enc.h"
 #include "s5p_mfc_intr.h"
 #include "s5p_mfc_opr.h"
+#include "s5p_mfc_pm.h"
 
 #define DEF_SRC_FMT_ENC	V4L2_PIX_FMT_NV12M
 #define DEF_DST_FMT_ENC	V4L2_PIX_FMT_H264
@@ -2338,6 +2339,7 @@ static int vidioc_s_parm(struct file *file, void *priv,
 					a->parm.output.timeperframe.denominator;
 		ctx->enc_params.rc_framerate_denom =
 					a->parm.output.timeperframe.numerator;
+		s5p_mfc_update_qos(ctx->dev);
 	} else {
 		mfc_err("Setting FPS is only possible for the output queue\n");
 		return -EINVAL;
@@ -2726,6 +2728,8 @@ static int s5p_mfc_start_streaming(struct vb2_queue *q, unsigned int count)
 		}
 	}
 
+	s5p_mfc_set_streaming(ctx, q->type, true);
+
 	/* If context is ready then dev = work->data;schedule it to run */
 	if (s5p_mfc_ctx_ready(ctx))
 		set_work_bit_irqsave(ctx);
@@ -2739,6 +2743,8 @@ static void s5p_mfc_stop_streaming(struct vb2_queue *q)
 	unsigned long flags;
 	struct s5p_mfc_ctx *ctx = vb2_get_drv_priv(q);
 	struct s5p_mfc_dev *dev = ctx->dev;
+
+	s5p_mfc_set_streaming(ctx, q->type, false);
 
 	if ((ctx->state == MFCINST_FINISHING ||
 		ctx->state == MFCINST_RUNNING) &&

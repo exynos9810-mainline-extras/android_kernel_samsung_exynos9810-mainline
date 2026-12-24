@@ -194,6 +194,7 @@ struct s5p_mfc_buf {
  * struct s5p_mfc_pm - power management data structure
  */
 struct s5p_mfc_pm {
+	struct clk	*mif;	/* memory clock to ask a minimum of, may be NULL */
 	struct clk	*clock_gate;
 	const char * const *clk_names;
 	struct clk	*clocks[MFC_MAX_CLOCKS];
@@ -637,6 +638,8 @@ struct s5p_mfc_codec_ops {
  * @stride:		size of stride for all planes
  */
 struct s5p_mfc_ctx {
+	u8 streaming_queues;	/* which queues are streaming, for the QoS */
+
 	struct s5p_mfc_dev *dev;
 	struct v4l2_fh fh;
 

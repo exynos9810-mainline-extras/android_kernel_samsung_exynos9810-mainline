@@ -920,8 +920,9 @@
 			compatible = "samsung,exynos9810-mfc";
 			reg = <0x178d0000 0x10000>;
 			interrupts = <GIC_SPI 356 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&cmu_mfc CLK_MUX_CLKCMU_MFC_BUS_USER>;
-			clock-names = "mfc";
+			clocks = <&cmu_mfc CLK_MUX_CLKCMU_MFC_BUS_USER>,
+				 <&acpm_dvfs CLK_ACPM_DVFS_MIF>;
+			clock-names = "mfc", "mif";
 			iommus = <&sysmmu_mfc0>, <&sysmmu_mfc1>;
 			power-domains = <&pd_mfc>;
 		};
