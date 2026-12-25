@@ -57,7 +57,17 @@
 #define DECON_TRIGGER_CONTROL		0x0070
 #define  DECON_HW_TRIGGER_MASK		BIT(4)
 #define  DECON_HW_TRIGGER_ENABLE	BIT(0)
+#define DECON_CRC_DATA			0x0280
+#define  DECON_CRC_DSIM0		GENMASK(15, 0)
+#define DECON_CRC_CONTROL		0x028c
+#define  DECON_CRC_COLOR		GENMASK(17, 16)
+#define  DECON_CRC_START		BIT(0)
 
+#define IDMA_IRQ			0x0004
+#define  IDMA_CONFIG_ERROR		BIT(21)
+#define  IDMA_READ_ERROR		BIT(19)
+#define  IDMA_DEADLOCK			BIT(17)
+#define  IDMA_ERRORS			(IDMA_CONFIG_ERROR | IDMA_READ_ERROR | IDMA_DEADLOCK)
 #define IDMA_INPUT_CONTROL		0x0008
 #define  IDMA_PIXEL_FORMAT		GENMASK(15, 11)
 #define IDMA_SOURCE_SIZE		0x0010
@@ -66,6 +76,14 @@
 #define IDMA_SOURCE_OFFSET		0x0014
 #define IDMA_IMAGE_SIZE			0x0018
 #define IDMA_BASE_ADDRESS		0x0040
+
+#define DSIM_INTSRC			0x0050
+#define  DSIM_FIFO_OVERFLOW		BIT(27)
+#define  DSIM_INVALID_SFR		BIT(23)
+#define  DSIM_ABNORMAL_CMD		BIT(22)
+#define  DSIM_UNDERRUN			BIT(19)
+#define  DSIM_ERRORS			(DSIM_FIFO_OVERFLOW | DSIM_INVALID_SFR | \
+					 DSIM_ABNORMAL_CMD | DSIM_UNDERRUN)
 
 #define PANEL_WIDTH			1440
 #define PANEL_HEIGHT			2960
@@ -76,12 +94,17 @@ struct exynos9810_decon {
 	struct drm_connector connector;
 	void __iomem *decon;
 	void __iomem *idma;
+	void __iomem *dsim;
 	struct exynos9810_panel *panel;
 	/* Serialize TE gating and the pending flip against the frame-done IRQ. */
 	spinlock_t lock;
 	struct drm_pending_vblank_event *event;
 	bool active;
 	bool frame_start_irq;
+	/* frame checksums for the debugfs crc interface */
+	u32 crc;
+	u32 next_addr, scan_addr;
+	unsigned int errors;
 	struct clk *fabric_clk[3];
 };
 
@@ -216,6 +239,29 @@ static void decon_send_event(struct drm_crtc *crtc, struct drm_pending_vblank_ev
 }
 
 /*
+ * The hardware latches these whether or not their interrupt is enabled. A frame
+ * with an error went to the panel damaged, and the panel shows it until the next.
+ */
+static void decon_check_errors(struct exynos9810_decon *ctx)
+{
+	u32 dsim = 0, idma;
+
+	if (ctx->dsim)
+		dsim = readl(ctx->dsim + DSIM_INTSRC) & DSIM_ERRORS;
+	idma = readl(ctx->idma + IDMA_IRQ) & IDMA_ERRORS;
+	if (likely(!dsim && !idma))
+		return;
+
+	if (dsim)
+		writel(dsim, ctx->dsim + DSIM_INTSRC);
+	if (idma)
+		writel(idma, ctx->idma + IDMA_IRQ);
+	ctx->errors++;
+	drm_err_ratelimited(&ctx->drm, "damaged frame %u: dsim %#x%s, dma %#x\n",
+			    ctx->errors, dsim, dsim & DSIM_UNDERRUN ? " (underrun)" : "", idma);
+}
+
+/*
  * Command-mode panel: the TE edge starts a frame and latches the shadow
  * registers, so FRAME_START is the moment a flip takes effect and the
  * previous buffer is no longer fetched.  Completing flips there (rather than
@@ -228,8 +274,8 @@ static irqreturn_t decon_irq(int irq, void *data)
 	struct exynos9810_decon *ctx = data;
 	struct drm_pending_vblank_event *event = NULL;
 	unsigned long flags;
-	u32 pending;
-	bool active, start;
+	u32 pending, crc[2];
+	bool active, start, have_crc = false;
 
 	spin_lock_irqsave(&ctx->lock, flags);
 	pending = readl(ctx->decon + DECON_INTERRUPT_PENDING);
@@ -250,11 +296,28 @@ static irqreturn_t decon_irq(int irq, void *data)
 			event = ctx->event;
 			ctx->event = NULL;
 		}
-		if (pending & DECON_FRAME_DONE)
+		if (pending & DECON_FRAME_DONE) {
+			decon_check_errors(ctx);
+			if (ctx->crc) {
+				crc[0] = FIELD_GET(DECON_CRC_DSIM0,
+						   readl(ctx->decon + DECON_CRC_DATA));
+				crc[1] = ctx->scan_addr;
+				have_crc = true;
+				/* it covers one frame after each start */
+				writel(ctx->crc & ~DECON_CRC_START,
+				       ctx->decon + DECON_CRC_CONTROL);
+				writel(ctx->crc, ctx->decon + DECON_CRC_CONTROL);
+			}
 			decon_trigger(ctx, true);
+		}
+		if ((pending & DECON_FRAME_START) &&
+		    !(readl(ctx->decon + DECON_SHADOW_UPDATE) & DECON_UPDATE_WINDOW5))
+			ctx->scan_addr = ctx->next_addr;
 	}
 	spin_unlock_irqrestore(&ctx->lock, flags);
 
+	if (have_crc)
+		drm_crtc_add_crc_entry(&ctx->crtc, false, 0, crc);
 	if (active && start)
 		drm_crtc_handle_vblank(&ctx->crtc);
 	if (event) {
@@ -309,6 +372,10 @@ static void decon_enable(struct drm_crtc *crtc, struct drm_atomic_commit *state)
 
 	spin_lock_irqsave(&ctx->lock, flags);
 	ctx->active = true;
+	/* forget what the bootloader or the panel commands left */
+	if (ctx->dsim)
+		writel(DSIM_ERRORS, ctx->dsim + DSIM_INTSRC);
+	writel(IDMA_ERRORS, ctx->idma + IDMA_IRQ);
 	writel(DECON_FRAME_DONE | DECON_FRAME_START, ctx->decon + DECON_INTERRUPT_PENDING);
 	writel(DECON_IRQ_ENABLE | DECON_FRAME_DONE |
 	       (ctx->frame_start_irq ? DECON_FRAME_START : 0),
@@ -385,8 +452,8 @@ static void decon_flush(struct drm_crtc *crtc, struct drm_atomic_commit *state)
 	       FIELD_PREP(IDMA_SOURCE_HEIGHT, PANEL_HEIGHT), ctx->idma + IDMA_SOURCE_SIZE);
 	writel(0, ctx->idma + IDMA_SOURCE_OFFSET);
 	writel(PANEL_HEIGHT << 16 | PANEL_WIDTH, ctx->idma + IDMA_IMAGE_SIZE);
-	writel(lower_32_bits(drm_fb_dma_get_gem_addr(fb, plane, 0)),
-	       ctx->idma + IDMA_BASE_ADDRESS);
+	ctx->next_addr = lower_32_bits(drm_fb_dma_get_gem_addr(fb, plane, 0));
+	writel(ctx->next_addr, ctx->idma + IDMA_BASE_ADDRESS);
 
 	ctx->event = event;
 	writel(DECON_UPDATE_GLOBAL | DECON_UPDATE_WINDOW5,
@@ -409,7 +476,54 @@ static int decon_enable_vblank(struct drm_crtc *crtc)
 	return 0;
 }
 
+/*
+ * The checksum covers one colour of the picture DECON sends to DSIM0. Each entry
+ * is that and the address of the buffer it was read from: two entries that differ
+ * for a buffer nobody draws to mean the display path damaged a frame.
+ */
+static const char * const crc_sources[] = { "blue", "green", "red", "auto" };
+
+static const char *const *decon_get_crc_sources(struct drm_crtc *crtc, size_t *count)
+{
+	*count = ARRAY_SIZE(crc_sources);
+	return crc_sources;
+}
+
+static int decon_verify_crc_source(struct drm_crtc *crtc, const char *source, size_t *values_cnt)
+{
+	if (source && match_string(crc_sources, ARRAY_SIZE(crc_sources), source) < 0)
+		return -EINVAL;
+
+	*values_cnt = 2;
+	return 0;
+}
+
+static int decon_set_crc_source(struct drm_crtc *crtc, const char *source)
+{
+	struct exynos9810_decon *ctx = container_of(crtc, struct exynos9810_decon, crtc);
+	unsigned long flags;
+	int color = 1;
+
+	if (source) {
+		color = match_string(crc_sources, ARRAY_SIZE(crc_sources), source);
+		if (color < 0)
+			return -EINVAL;
+		if (color > 2)
+			color = 1;
+	}
+
+	spin_lock_irqsave(&ctx->lock, flags);
+	ctx->crc = source ? FIELD_PREP(DECON_CRC_COLOR, color) | DECON_CRC_START : 0;
+	if (ctx->active)
+		writel(ctx->crc, ctx->decon + DECON_CRC_CONTROL);
+	spin_unlock_irqrestore(&ctx->lock, flags);
+	return 0;
+}
+
 static const struct drm_crtc_funcs crtc_funcs = {
+	.set_crc_source = decon_set_crc_source,
+	.verify_crc_source = decon_verify_crc_source,
+	.get_crc_sources = decon_get_crc_sources,
 	.set_config = drm_atomic_helper_set_config,
 	.page_flip = drm_atomic_helper_page_flip,
 	.reset = drm_atomic_helper_crtc_reset,
@@ -521,8 +635,10 @@ static int decon_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, ret, "failed to configure scanout DMA\n");
 
 	dsim = devm_platform_ioremap_resource_byname(pdev, "dsim");
-	if (!IS_ERR(dsim))
+	if (!IS_ERR(dsim)) {
+		ctx->dsim = dsim;
 		ctx->panel = exynos9810_panel_create(dev, dsim);
+	}
 	if (IS_ERR(ctx->panel))
 		return PTR_ERR(ctx->panel);
 
