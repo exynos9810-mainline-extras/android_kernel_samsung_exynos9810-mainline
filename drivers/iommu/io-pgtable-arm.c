@@ -578,9 +578,13 @@ static arm_lpae_iopte arm_lpae_prot_to_pte(struct arm_lpae_io_pgtable *data,
 	 * Also Mali has its own notions of shareability wherein its Inner
 	 * domain covers the cores within the GPU, and its Outer domain is
 	 * "outside the GPU" (i.e. either the Inner or System domain in CPU
-	 * terms, depending on coherency).
+	 * terms, depending on coherency). A GPU that is not coherent must keep
+	 * to its Inner domain: on some SoCs, the Exynos9810 for one, Outer
+	 * shareable reads snoop the CPU caches whatever the coherency setting of
+	 * the GPU, and return stale lines of the cacheable linear map.
 	 */
-	if (prot & IOMMU_CACHE && data->iop.fmt != ARM_MALI_LPAE)
+	if (prot & IOMMU_CACHE &&
+	    (data->iop.fmt != ARM_MALI_LPAE || !data->iop.cfg.coherent_walk))
 		pte |= ARM_LPAE_PTE_SH_IS;
 	else
 		pte |= ARM_LPAE_PTE_SH_OS;
