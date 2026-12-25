@@ -120,6 +120,12 @@ console_initcall(seclog_console_init);
 #define PMU_RST_STAT_WDT_CL0	BIT(24)
 #define SEC_POWER_RESET		0x12345678
 #define SEC_RESET_REASON_BASE	0x12345670
+/*
+ * S-Boot keeps the reason in its parameter partition and only updates it for a
+ * value with this prefix. After "reboot recovery" a plain 0 would leave recovery
+ * selected for good, a normal boot has to be asked for.
+ */
+#define SEC_RESET_REASON_NORMAL	(SEC_RESET_REASON_BASE | 0x0)
 
 static struct regmap *seclog_pmu;
 
@@ -143,14 +149,14 @@ MODULE_PARM_DESC(arm_recovery, "boot the recovery after any reset the kernel did
 static int seclog_reboot_notify(struct notifier_block *nb, unsigned long action, void *data)
 {
 	const char *cmd = data;
-	u32 reason = 0;
+	u32 reason = SEC_RESET_REASON_NORMAL;
 
 	if (!seclog_pmu)
 		return NOTIFY_DONE;
 
 	if (action == SYS_POWER_OFF || action == SYS_HALT) {
 		if (arm_recovery)
-			regmap_write(seclog_pmu, PMU_INFORM3, 0);
+			regmap_write(seclog_pmu, PMU_INFORM3, SEC_RESET_REASON_NORMAL);
 		return NOTIFY_DONE;
 	}
 
@@ -162,7 +168,7 @@ static int seclog_reboot_notify(struct notifier_block *nb, unsigned long action,
 	}
 
 	/* Debug mode: any other restart (init's "reboot,xxx-fail" etc.) lands in recovery too. */
-	if (!reason && recovery_after && action == SYS_RESTART)
+	if (reason == SEC_RESET_REASON_NORMAL && recovery_after && action == SYS_RESTART)
 		reason = SEC_RESET_REASON_BASE | 0x4;
 
 	regmap_write(seclog_pmu, PMU_INFORM2, SEC_POWER_RESET);
