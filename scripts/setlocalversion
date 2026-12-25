@@ -209,4 +209,13 @@ elif [ "${LOCALVERSION+set}" != "set" ]; then
 	scm_version="$(scm_version --short)"
 fi
 
-echo "${KERNELVERSION}${file_localversion}${config_localversion}${LOCALVERSION}${scm_version}"
+# Android's releases end in the number of the build. Ours is written down in the
+# message of the commit that was made for it, as "Android-Build: ab<number>".
+android_build=
+if [ -n "${scm_version}" ]; then
+	android_build="$(cd "$srctree" && git log -1 --grep='^Android-Build: ab[0-9]*$' \
+		--format='%(trailers:key=Android-Build,valueonly,separator=%x2C)' 2>/dev/null)"
+	android_build="${android_build:+-${android_build%%,*}}"
+fi
+
+echo "${KERNELVERSION}${file_localversion}${config_localversion}${LOCALVERSION}${scm_version}${android_build}"
