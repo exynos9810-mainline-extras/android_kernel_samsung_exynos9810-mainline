@@ -102,6 +102,9 @@
 #define SEC_TS_I2C_RETRIES		10
 #define SEC_TS_I2C_RETRY_MS		20
 #define SEC_TS_READY_RETRIES		100
+/* the event is already queued if the bootloader has just powered the controller */
+#define SEC_TS_PROBE_READY_RETRIES	10
+#define SEC_TS_RESET_MS			100
 
 struct sec_ts_event_status {
 	u8 eid:2;
@@ -222,12 +225,12 @@ static void sec_ts_release_all(struct sec_ts *ts)
 }
 
 /* Wait for the controller to report that it finished booting (status event 0x00) */
-static int sec_ts_wait_for_ready(struct sec_ts *ts)
+static int sec_ts_wait_for_ready(struct sec_ts *ts, int retries)
 {
 	u8 ev[SEC_TS_EVENT_SIZE];
 	int i;
 
-	for (i = 0; i < SEC_TS_READY_RETRIES; i++) {
+	for (i = 0; i < retries; i++) {
 		if (!sec_ts_read(ts, SEC_TS_READ_ONE_EVENT, ev, sizeof(ev))) {
 			u8 stype = (ev[0] >> 2) & 0xf;
 
@@ -239,6 +242,18 @@ static int sec_ts_wait_for_ready(struct sec_ts *ts)
 		msleep(20);
 	}
 	return -ETIMEDOUT;
+}
+
+/* Restart the controller's firmware, sensing is off afterwards */
+static int sec_ts_sw_reset(struct sec_ts *ts)
+{
+	int ret;
+
+	ret = sec_ts_write(ts, SEC_TS_CMD_SW_RESET, NULL, 0);
+	if (ret)
+		return ret;
+	msleep(SEC_TS_RESET_MS);
+	return sec_ts_wait_for_ready(ts, SEC_TS_READY_RETRIES);
 }
 
 static u8 sec_ts_gestures(struct sec_ts *ts)
@@ -729,9 +744,17 @@ static int sec_ts_probe(struct i2c_client *client)
 	if (ret)
 		return dev_err_probe(dev, ret, "power on\n");
 
-	ret = sec_ts_wait_for_ready(ts);
-	if (ret)
-		dev_warn(dev, "no boot-complete event (%d), continuing\n", ret);
+	/*
+	 * A controller that kept its power over a reboot is still in whatever
+	 * state the previous kernel left it in, and has no event to report.
+	 */
+	if (sec_ts_wait_for_ready(ts, SEC_TS_PROBE_READY_RETRIES)) {
+		ret = sec_ts_sw_reset(ts);
+		if (ret)
+			dev_warn(dev, "cannot restart the controller (%d), continuing\n", ret);
+		else
+			dev_info(dev, "controller was already running, restarted it\n");
+	}
 
 	ret = sec_ts_read_information(ts);
 	if (ret) {
