@@ -1142,6 +1142,8 @@ endif
 # LOGTRACE_EVENT
   DHDCFLAGS += -DSHOW_LOGTRACE
   DHDCFLAGS += -DLOGTRACE_FROM_FILE
+# CONTROL_LOGTRACE=0: keep it for the debug dump, do not print it
+  DHDCFLAGS += -DCUSTOM_CONTROL_LOGTRACE=0
 # Higher rate beacon transmission at softAP
   DHDCFLAGS += -DSUPPORT_AP_HIGHER_BEACONRATE
 # Enhanced radio power save with NOA at softAP
