@@ -49,6 +49,7 @@
 #define EXYNOS_USI_CON			0xc4
 #define EXYNOS_USI_OPTION		0xc8
 #define EXYNOS_USI_HWACG_CLKREQ_ON	BIT(1)
+#define EXYNOS_USI_HWACG_CLKSTOP_ON	BIT(2)
 
 /* UART name and device definitions */
 
@@ -160,6 +161,10 @@ struct s3c24xx_uart_port {
 
 	struct s3c24xx_uart_dma		*dma;
 	bool				usi_reset;
+
+	/* told about every start of a transmission, under the port lock */
+	void				(*tx_hook)(void *data);
+	void				*tx_hook_data;
 };
 
 static void s3c24xx_serial_tx_chars(struct s3c24xx_uart_port *ourport);
@@ -491,6 +496,9 @@ static void s3c24xx_serial_start_tx(struct uart_port *port)
 {
 	struct s3c24xx_uart_port *ourport = to_ourport(port);
 	struct tty_port *tport = &port->state->port;
+
+	if (ourport->tx_hook)
+		ourport->tx_hook(ourport->tx_hook_data);
 
 	if (!ourport->tx_enabled) {
 		if (uart_cons_flow_enabled(port))
@@ -2080,12 +2088,72 @@ static void s3c24xx_serial_remove(struct platform_device *dev)
 
 /* UART power management code */
 #ifdef CONFIG_PM_SLEEP
+/**
+ * s3c24xx_serial_set_tx_hook - have a function called before data is sent
+ * @np: node of the serial port
+ * @hook: called with the port lock held and interrupts off, NULL to remove it
+ * @data: passed to @hook
+ *
+ * For a device on the port that has to be woken up first.
+ *
+ * Return: 0, or -EPROBE_DEFER as long as the port is not there.
+ */
+int s3c24xx_serial_set_tx_hook(const struct device_node *np, void (*hook)(void *data),
+			       void *data)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(s3c24xx_serial_ports); i++) {
+		struct s3c24xx_uart_port *ourport = &s3c24xx_serial_ports[i];
+		struct uart_port *port = &ourport->port;
+
+		if (!port->dev || port->dev->of_node != np)
+			continue;
+
+		guard(uart_port_lock_irqsave)(port);
+		ourport->tx_hook = hook;
+		ourport->tx_hook_data = data;
+		return 0;
+	}
+	return -EPROBE_DEFER;
+}
+EXPORT_SYMBOL_GPL(s3c24xx_serial_set_tx_hook);
+
+/*
+ * A USI block keeps asking for its clock once a port has been opened. The power
+ * management unit takes the request for a wake-up event and turns back before
+ * the memory goes to sleep, so withdraw it. s3c24xx_serial_resetport() brings
+ * it back on resume.
+ */
+static void s3c24xx_serial_usi_stop(struct uart_port *port)
+{
+	struct s3c24xx_uart_port *ourport = to_ourport(port);
+	u32 ucon;
+
+	clk_prepare_enable(ourport->clk);
+	if (!IS_ERR(ourport->baudclk))
+		clk_prepare_enable(ourport->baudclk);
+
+	ucon = rd_regl(port, S3C2410_UCON);
+	ucon &= ~(S3C2410_UCON_RXIRQMODE | S3C2410_UCON_TXIRQMODE);
+	wr_regl(port, S3C2410_UCON, ucon);
+	wr_regl(port, EXYNOS_USI_OPTION, EXYNOS_USI_HWACG_CLKSTOP_ON);
+
+	if (!IS_ERR(ourport->baudclk))
+		clk_disable_unprepare(ourport->baudclk);
+	clk_disable_unprepare(ourport->clk);
+}
+
 static int s3c24xx_serial_suspend(struct device *dev)
 {
 	struct uart_port *port = s3c24xx_dev_to_port(dev);
 
-	if (port)
+	if (port) {
 		uart_suspend_port(&s3c24xx_uart_drv, port);
+		/* not suspended: a console or a port that wakes the system */
+		if (to_ourport(port)->usi_reset && port->suspended)
+			s3c24xx_serial_usi_stop(port);
+	}
 
 	return 0;
 }

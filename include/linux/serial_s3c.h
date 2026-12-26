@@ -294,6 +294,11 @@ struct s3c2410_uartcfg {
 	unsigned long	   ufcon;	 /* value of ufcon for port */
 };
 
+struct device_node;
+
+int s3c24xx_serial_set_tx_hook(const struct device_node *np, void (*hook)(void *data),
+			       void *data);
+
 #endif /* __ASSEMBLER__ */
 
 #endif /* __ASM_ARM_REGS_SERIAL_H */
