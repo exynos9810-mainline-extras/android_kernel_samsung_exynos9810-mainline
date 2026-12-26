@@ -82,6 +82,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <421>;
 			operating-points-v2 = <&cl0_opp>;
+			cpu-idle-states = <&cl0_cpu_sleep>;
 			samsung,dvfs-domain = <2>;
 			#cooling-cells = <2>;
 		};
@@ -93,6 +94,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <421>;
 			operating-points-v2 = <&cl0_opp>;
+			cpu-idle-states = <&cl0_cpu_sleep>;
 			samsung,dvfs-domain = <2>;
 			#cooling-cells = <2>;
 		};
@@ -104,6 +106,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <421>;
 			operating-points-v2 = <&cl0_opp>;
+			cpu-idle-states = <&cl0_cpu_sleep>;
 			samsung,dvfs-domain = <2>;
 			#cooling-cells = <2>;
 		};
@@ -115,6 +118,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <421>;
 			operating-points-v2 = <&cl0_opp>;
+			cpu-idle-states = <&cl0_cpu_sleep>;
 			samsung,dvfs-domain = <2>;
 			#cooling-cells = <2>;
 		};
@@ -126,6 +130,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <1024>;
 			operating-points-v2 = <&cl1_opp>;
+			cpu-idle-states = <&cl1_cpu_sleep>;
 			samsung,dvfs-domain = <3>;
 			#cooling-cells = <2>;
 		};
@@ -137,6 +142,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <1024>;
 			operating-points-v2 = <&cl1_opp>;
+			cpu-idle-states = <&cl1_cpu_sleep>;
 			samsung,dvfs-domain = <3>;
 			#cooling-cells = <2>;
 		};
@@ -148,6 +154,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <1024>;
 			operating-points-v2 = <&cl1_opp>;
+			cpu-idle-states = <&cl1_cpu_sleep>;
 			samsung,dvfs-domain = <3>;
 			#cooling-cells = <2>;
 		};
@@ -159,8 +166,33 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <1024>;
 			operating-points-v2 = <&cl1_opp>;
+			cpu-idle-states = <&cl1_cpu_sleep>;
 			samsung,dvfs-domain = <3>;
 			#cooling-cells = <2>;
+		};
+
+		idle-states {
+			entry-method = "psci";
+
+			cl0_cpu_sleep: cpu-sleep-0 {
+				compatible = "arm,idle-state";
+				idle-state-name = "c2";
+				arm,psci-suspend-param = <0x0010000>;
+				local-timer-stop;
+				entry-latency-us = <70>;
+				exit-latency-us = <160>;
+				min-residency-us = <2000>;
+			};
+
+			cl1_cpu_sleep: cpu-sleep-1 {
+				compatible = "arm,idle-state";
+				idle-state-name = "c2";
+				arm,psci-suspend-param = <0x0010000>;
+				local-timer-stop;
+				entry-latency-us = <235>;
+				exit-latency-us = <220>;
+				min-residency-us = <3500>;
+			};
 		};
 	};
 
@@ -536,6 +568,27 @@
 			compatible = "samsung,exynos9810-cmu-peris";
 			reg = <0x10020000 0x8000>;
 			#clock-cells = <1>;
+		};
+
+		timer@10040000 {
+			compatible = "samsung,exynos9810-mct",
+				     "samsung,exynos4210-mct";
+			reg = <0x10040000 0x800>;
+			clocks = <&oscclk>,
+				 <&cmu_peris CLK_GOUT_BLK_PERIS_UID_MCT_IPCLKPORT_PCLK>;
+			clock-names = "fin_pll", "mct";
+			interrupts = <GIC_SPI 466 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 467 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 468 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 469 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 470 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 471 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 472 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 473 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 474 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 475 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 476 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 477 IRQ_TYPE_LEVEL_HIGH>;
 		};
 
 		watchdog_cl0: watchdog@10050000 {
