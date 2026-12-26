@@ -171,7 +171,7 @@ static void srpmb_worker(struct work_struct *work)
 	int ret;
 
 	__pm_stay_awake(ctx->ws);
-	dev_info(ctx->dev, "request type %u len %u\n", req->type, req->data_len);
+	dev_dbg(ctx->dev, "request type %u len %u\n", req->type, req->data_len);
 
 	switch (req->type) {
 	case GET_WRITE_COUNTER:
@@ -259,7 +259,7 @@ static void srpmb_worker(struct work_struct *work)
 		dev_err(ctx->dev, "invalid request type %u\n", req->type);
 	}
 
-	dev_info(ctx->dev, "request type %u done, status 0x%x\n", req->type,
+	dev_dbg(ctx->dev, "request type %u done, status 0x%x\n", req->type,
 		 req->status_flag);
 	__pm_relax(ctx->ws);
 }
