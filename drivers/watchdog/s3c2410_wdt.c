@@ -931,7 +931,7 @@ static int s3c2410wdt_resume(struct device *dev)
 	if (ret < 0)
 		return ret;
 
-	dev_info(dev, "watchdog %sabled\n",
+	dev_dbg(dev, "watchdog %sabled\n",
 		(wdt->wtcon_save & S3C2410_WTCON_ENABLE) ? "en" : "dis");
 
 	return 0;
