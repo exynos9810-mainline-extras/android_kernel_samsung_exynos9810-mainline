@@ -1008,8 +1008,8 @@ static int exynos9810_ufs_pwr_change_notify(struct ufs_hba *hba,
 		ret = exynos9810_ufs_post_pwr_change(ufs);
 		if (ret)
 			dev_err(hba->dev, "CAL post-pmc failed: %d\n", ret);
-		dev_info(hba->dev, "Power mode changed: M(%d) G(%d) L(%d) HS-series(%d)\n",
-			 ufs->act_pmd.mode, ufs->act_pmd.gear, ufs->act_pmd.lane,
+		dev_dbg(hba->dev, "Power mode changed: M(%d) G(%d) L(%d) HS-series(%d)\n",
+			ufs->act_pmd.mode, ufs->act_pmd.gear, ufs->act_pmd.lane,
 			 ufs->act_pmd.hs_series);
 		return ret;
 	}

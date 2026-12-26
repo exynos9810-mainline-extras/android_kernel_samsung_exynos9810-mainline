@@ -363,7 +363,7 @@ static struct notifier_block mobicore_cpu_notifer = {
 #else
 static int nq_cpu_down_prep(unsigned int cpu)
 {
-	mc_dev_info("CPU #%d is going to die", cpu);
+	mc_dev_devel("CPU #%d is going to die", cpu);
 	return mc_cpu_offline(cpu);
 }
 

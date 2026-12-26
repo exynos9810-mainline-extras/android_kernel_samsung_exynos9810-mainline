@@ -3712,7 +3712,7 @@ void abox_clear_cpu_gear_requests(struct device *dev, struct abox_data *data)
 	struct abox_qos_request *req;
 	size_t len = ARRAY_SIZE(data->cpu_gear_requests);
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	for (req = data->cpu_gear_requests; req - data->cpu_gear_requests < len
 			&& req->id; req++) {

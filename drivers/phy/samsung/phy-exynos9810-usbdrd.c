@@ -384,7 +384,7 @@ static int exynos9810_usbdrd_phy_init(struct phy *phy)
 	struct exynos9810_usbdrd_phy *p = phy_get_drvdata(phy);
 	int ret;
 
-	dev_info(p->dev, "phy init\n");
+	dev_dbg(p->dev, "phy init\n");
 	ret = clk_prepare_enable(p->clk_bus);
 	if (ret)
 		return ret;
@@ -411,7 +411,7 @@ static int exynos9810_usbdrd_phy_power_on(struct phy *phy)
 {
 	struct exynos9810_usbdrd_phy *p = phy_get_drvdata(phy);
 
-	dev_info(p->dev, "phy power_on\n");
+	dev_dbg(p->dev, "phy power_on\n");
 	/* release the isolation */
 	return regmap_update_bits(p->pmu, p->pmu_offset,
 				  PMU_USB2_PHY_CONTROL_MASK,

@@ -939,7 +939,7 @@ static int ssp_suspend(struct device *dev)
 	func_dbg();
 
 	gpio_set_value(data->pin_ap_sleep, 0);
-	pr_err("[SSP]: status of suspend notifier: %d", gpio_get_value(data->pin_ap_sleep));
+	pr_debug("[SSP]: status of suspend notifier: %d", gpio_get_value(data->pin_ap_sleep));
 	gpio_set_value(data->pin_ap_sleep, 1);
 /*
 	if (ssp_send_cmd(data, MSG2SSP_AP_STATUS_SUSPEND, 0) != SUCCESS)
@@ -966,7 +966,7 @@ static int ssp_resume(struct device *dev)
 	data->bIsResumed = true;
 #endif
 	gpio_set_value(data->pin_ap_sleep, 1);
-	pr_err("[SSP]: status of resume notifier: %d", gpio_get_value(data->pin_ap_sleep));
+	pr_debug("[SSP]: status of resume notifier: %d", gpio_get_value(data->pin_ap_sleep));
 
 	if (ssp_send_cmd(data, MSG2SSP_AP_STATUS_RESUME, 0) != SUCCESS)
 		pr_err("[SSP]: %s MSG2SSP_AP_STATUS_RESUME failed\n",

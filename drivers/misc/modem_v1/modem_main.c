@@ -672,7 +672,7 @@ static int modem_suspend(struct device *pdev)
 
 
 	get_utc_time(&t);
-	mif_err("time = %d.%d\n", t.sec + (t.min * 60), t.us);
+	mif_debug("time = %d.%d\n", t.sec + (t.min * 60), t.us);
 	mbox_update_value(MCU_CP, mbox->mbx_ap2cp_kerneltime,
 			t.sec + (t.min * 60),
 			mbox->sbi_ap2cp_kerneltime_sec_mask,
@@ -681,12 +681,12 @@ static int modem_suspend(struct device *pdev)
 			mbox->sbi_ap2cp_kerneltime_usec_mask,
 			mbox->sbi_ap2cp_kerneltime_usec_pos);
 
-	mif_err("%s: pda_active:0\n", mc->name);
+	mif_debug("%s: pda_active:0\n", mc->name);
 	mbox_update_value(MCU_CP, mc->mbx_ap_status, 0,
 			mc->sbi_pda_active_mask, mc->sbi_pda_active_pos);
 	mbox_set_interrupt(MCU_CP, mc->int_pda_active);
 
-	mif_err("%s\n", mc->name);
+	mif_debug("%s\n", mc->name);
 	set_wakeup_packet_log(true);
 
 	return 0;
@@ -703,7 +703,7 @@ static int modem_resume(struct device *pdev)
 
 
 	get_utc_time(&t);
-	mif_err("time = %d.%d\n", t.sec + (t.min * 60), t.us);
+	mif_debug("time = %d.%d\n", t.sec + (t.min * 60), t.us);
 	mbox_update_value(MCU_CP, mbox->mbx_ap2cp_kerneltime,
 			t.sec + (t.min * 60),
 			mbox->sbi_ap2cp_kerneltime_sec_mask,
@@ -712,12 +712,12 @@ static int modem_resume(struct device *pdev)
 			mbox->sbi_ap2cp_kerneltime_usec_mask,
 			mbox->sbi_ap2cp_kerneltime_usec_pos);
 
-	mif_err("%s: pda_active:1\n", mc->name);
+	mif_debug("%s: pda_active:1\n", mc->name);
 	mbox_update_value(MCU_CP, mc->mbx_ap_status, 1,
 			mc->sbi_pda_active_mask, mc->sbi_pda_active_pos);
 	mbox_set_interrupt(MCU_CP, mc->int_pda_active);
 
-	mif_err("%s\n", mc->name);
+	mif_debug("%s\n", mc->name);
 
 	return 0;
 }
