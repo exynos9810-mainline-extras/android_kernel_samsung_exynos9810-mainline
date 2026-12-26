@@ -1268,6 +1268,7 @@
 			samsung,cpucl1-cmu-syscon = <&cmu_cpucl1>;
 			samsung,cpucl1-sysreg-syscon = <&cpucl1_sysreg>;
 			samsung,pmu-intr-gen-syscon = <&pmu_intr_gen>;
+			samsung,acpm = <&acpm>;
 		};
 
 		pmu_intr_gen: syscon@14070000 {
