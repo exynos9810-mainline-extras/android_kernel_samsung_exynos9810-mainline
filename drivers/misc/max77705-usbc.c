@@ -22,6 +22,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/power_supply.h>
 #include <linux/regmap.h>
 #include <linux/usb/role.h>
 #include <linux/usb/typec.h>
@@ -63,10 +64,19 @@
 #define BC_STATUS_PRCHGTYP_MASK		GENMASK(5, 3)
 #define CC_STATUS0_CCSTAT_MASK		GENMASK(2, 0)
 #define CC_STATUS0_CCISTAT_MASK		GENMASK(5, 4)
+#define CC_STATUS0_CCPINSTAT_MASK	GENMASK(7, 6)
+
+/* ChgTyp: what the BC1.2 detection found */
+#define CHGTYP_SDP			1
+#define CHGTYP_CDP			2
+#define CHGTYP_DCP			3
 
 /* CCStat: what is attached, named after our own role */
 #define CCSTAT_SINK			1
 #define CCSTAT_SOURCE			2
+
+/* CCPinStat: the CC pin in use */
+#define CCPINSTAT_CC2			2
 
 /* CCIStat: the current the source advertises */
 #define CCISTAT_1_5A			2
@@ -81,6 +91,11 @@ struct max77705_usbc {
 	struct typec_partner *partner;
 	struct usb_role_switch *role_sw;
 	bool host;
+
+	/* what the port offers, for the charger */
+	struct power_supply *psy;
+	enum power_supply_usb_type usb_type;
+	int current_max;
 };
 
 static const struct regmap_config max77705_usbc_regmap = {
@@ -173,9 +188,102 @@ static void max77705_usbc_set_role(struct max77705_usbc *u, bool host)
 	dev_info(u->dev, "USB %s\n", host ? "host" : "device");
 }
 
+/* Input currents of the vendor's charging table, in microamperes */
+static void max77705_usbc_update_supply(struct max77705_usbc *u,
+					unsigned int bc, unsigned int cc0,
+					bool host)
+{
+	enum power_supply_usb_type type = POWER_SUPPLY_USB_TYPE_UNKNOWN;
+	int cur = 0;
+
+	if (!host && (bc & BC_STATUS_VBUSDET)) {
+		switch (FIELD_GET(BC_STATUS_CHGTYP_MASK, bc)) {
+		case CHGTYP_DCP:
+			type = POWER_SUPPLY_USB_TYPE_DCP;
+			cur = 1800000;
+			break;
+		case CHGTYP_CDP:
+			type = POWER_SUPPLY_USB_TYPE_CDP;
+			cur = 1500000;
+			break;
+		case CHGTYP_SDP:
+			type = POWER_SUPPLY_USB_TYPE_SDP;
+			cur = 475000;
+			break;
+		default:
+			cur = 475000;
+			break;
+		}
+
+		/* a Type-C source may allow more than its data lines tell */
+		switch (FIELD_GET(CC_STATUS0_CCISTAT_MASK, cc0)) {
+		case CCISTAT_1_5A:
+			cur = max(cur, 1500000);
+			break;
+		case CCISTAT_3_0A:
+			cur = max(cur, 1800000);
+			break;
+		}
+	}
+
+	if (type == u->usb_type && cur == u->current_max)
+		return;
+
+	WRITE_ONCE(u->usb_type, type);
+	WRITE_ONCE(u->current_max, cur);
+	dev_info(u->dev, "input current %d mA\n", cur / 1000);
+	power_supply_changed(u->psy);
+}
+
+static int max77705_usbc_psy_get(struct power_supply *psy,
+				 enum power_supply_property psp,
+				 union power_supply_propval *val)
+{
+	struct max77705_usbc *u = power_supply_get_drvdata(psy);
+
+	switch (psp) {
+	case POWER_SUPPLY_PROP_ONLINE:
+		val->intval = READ_ONCE(u->current_max) > 0;
+		return 0;
+	case POWER_SUPPLY_PROP_USB_TYPE:
+		val->intval = READ_ONCE(u->usb_type);
+		return 0;
+	case POWER_SUPPLY_PROP_CURRENT_MAX:
+		val->intval = READ_ONCE(u->current_max);
+		return 0;
+	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
+		val->intval = 5000000;
+		return 0;
+	default:
+		return -EINVAL;
+	}
+}
+
+static const enum power_supply_property max77705_usbc_psy_props[] = {
+	POWER_SUPPLY_PROP_ONLINE,
+	POWER_SUPPLY_PROP_USB_TYPE,
+	POWER_SUPPLY_PROP_CURRENT_MAX,
+	POWER_SUPPLY_PROP_VOLTAGE_MAX,
+};
+
+static const struct power_supply_desc max77705_usbc_psy_desc = {
+	.name = "max77705-usbc",
+	.type = POWER_SUPPLY_TYPE_USB,
+	.usb_types = BIT(POWER_SUPPLY_USB_TYPE_UNKNOWN) |
+		     BIT(POWER_SUPPLY_USB_TYPE_SDP) |
+		     BIT(POWER_SUPPLY_USB_TYPE_CDP) |
+		     BIT(POWER_SUPPLY_USB_TYPE_DCP),
+	.properties = max77705_usbc_psy_props,
+	.num_properties = ARRAY_SIZE(max77705_usbc_psy_props),
+	.get_property = max77705_usbc_psy_get,
+};
+
+static char *max77705_usbc_supplied_to[] = { "max77705-charger" };
+
 static void max77705_usbc_report(struct max77705_usbc *u, const char *why, unsigned int uic_int)
 {
 	unsigned int st1 = 0, st2 = 0, bc = 0, cc0 = 0, cc1 = 0;
+	enum typec_orientation orientation;
 	bool host, connected;
 
 	regmap_read(u->map, REG_USBC_STATUS1, &st1);
@@ -198,7 +306,17 @@ static void max77705_usbc_report(struct max77705_usbc *u, const char *why, unsig
 		u->path_usb = false;
 	}
 
+	/* the PHY has to be on the right lanes before the controller starts */
+	if (!connected)
+		orientation = TYPEC_ORIENTATION_NONE;
+	else if (FIELD_GET(CC_STATUS0_CCPINSTAT_MASK, cc0) == CCPINSTAT_CC2)
+		orientation = TYPEC_ORIENTATION_REVERSE;
+	else
+		orientation = TYPEC_ORIENTATION_NORMAL;
+	typec_set_orientation(u->port, orientation);
+
 	max77705_usbc_set_role(u, host);
+	max77705_usbc_update_supply(u, bc, cc0, host);
 	max77705_usbc_update_port(u, cc0, bc & BC_STATUS_VBUSDET);
 }
 
@@ -245,6 +363,11 @@ static int max77705_usbc_probe(struct platform_device *pdev)
 		.data = TYPEC_PORT_DRD,
 		.prefer_role = TYPEC_NO_PREFERRED_ROLE,
 		.revision = USB_TYPEC_REV_1_2,
+		.fwnode = dev_fwnode(&pdev->dev),
+	};
+	struct power_supply_config psy_cfg = {
+		.supplied_to = max77705_usbc_supplied_to,
+		.num_supplicants = ARRAY_SIZE(max77705_usbc_supplied_to),
 	};
 	struct max77705_usbc *u;
 	unsigned int hw, fw;
@@ -284,6 +407,11 @@ static int max77705_usbc_probe(struct platform_device *pdev)
 	ret = devm_add_action_or_reset(dev, max77705_usbc_unregister_port, u);
 	if (ret)
 		return ret;
+
+	psy_cfg.drv_data = u;
+	u->psy = devm_power_supply_register(dev, &max77705_usbc_psy_desc, &psy_cfg);
+	if (IS_ERR(u->psy))
+		return dev_err_probe(dev, PTR_ERR(u->psy), "cannot register power supply\n");
 
 	/* Attach and detach from the CC side; PD and VDM details stay masked for now */
 	regmap_write(u->map, REG_CC_INT_M, 0xff & ~CC_INT_CCSTAT);
