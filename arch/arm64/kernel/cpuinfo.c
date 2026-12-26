@@ -442,7 +442,8 @@ static void cpuinfo_detect_icache_policy(struct cpuinfo_arm64 *info)
 		break;
 	}
 
-	pr_info("Detected %s I-cache on CPU%d\n", icache_policy_str(l1ip), cpu);
+	if (!system_capabilities_finalized())
+		pr_info("Detected %s I-cache on CPU%d\n", icache_policy_str(l1ip), cpu);
 }
 
 static void __cpuinfo_store_cpu_32bit(struct cpuinfo_32bit *info)
