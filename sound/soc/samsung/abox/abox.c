@@ -5959,17 +5959,32 @@ static int abox_runtime_resume(struct device *dev)
 	return abox_enable(dev);
 }
 
+/*
+ * A resident Calliope keeps asking for the memory, which then stays out of
+ * self refresh for as long as the system sleeps. Withdraw the request unless
+ * audio goes on in suspend.
+ */
 static int abox_suspend(struct device *dev)
 {
-	dev_dbg(dev, "%s\n", __func__);
-	/* nothing to do */
+	struct abox_data *data = dev_get_drvdata(dev);
+
+	if (data->enabled && abox_is_clearable(dev, data)) {
+		abox_request_dram_on(data->pdev, dev, false);
+		data->dram_released = true;
+	}
+
 	return 0;
 }
 
 static int abox_resume(struct device *dev)
 {
-	dev_dbg(dev, "%s\n", __func__);
-	/* nothing to do */
+	struct abox_data *data = dev_get_drvdata(dev);
+
+	if (data->dram_released) {
+		abox_request_dram_on(data->pdev, dev, true);
+		data->dram_released = false;
+	}
+
 	return 0;
 }
 

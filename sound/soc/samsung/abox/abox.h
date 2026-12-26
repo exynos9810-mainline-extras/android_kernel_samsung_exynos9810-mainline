@@ -612,6 +612,7 @@ struct abox_data {
 	struct abox_qos_request hmp_requests[16];
 	struct work_struct change_hmp_boost_work;
 	struct abox_dram_request dram_requests[16];
+	bool dram_released;
 	unsigned long audif_rates[ABOX_DAI_COUNT];
 	unsigned int sif_rate[SET_INMUX4_SAMPLE_RATE -
 			SET_MIXER_SAMPLE_RATE + 1];
