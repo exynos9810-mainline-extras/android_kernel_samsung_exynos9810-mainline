@@ -17,6 +17,8 @@
 #include <linux/console.h>
 #include <linux/init.h>
 #include <linux/io.h>
+#include <linux/proc_fs.h>
+#include <linux/slab.h>
 #include <linux/spinlock.h>
 #include <linux/string.h>
 #include <linux/mfd/syscon.h>
@@ -30,6 +32,7 @@
 #include <linux/regmap.h>
 #include <linux/timekeeping.h>
 #include <linux/types.h>
+#include <linux/uaccess.h>
 #include <linux/workqueue.h>
 
 
@@ -106,6 +109,58 @@ static int __init seclog_console_init(void)
 	return 0;
 }
 console_initcall(seclog_console_init);
+
+/*
+ * /proc/last_kmsg, under the name the vendor kernel uses: the whole ring, oldest
+ * byte first. It holds the last few boots, this one included.
+ */
+static int seclog_proc_open(struct inode *inode, struct file *file)
+{
+	file->private_data = (void *)READ_ONCE(seclog_pos);
+	return 0;
+}
+
+static ssize_t seclog_proc_read(struct file *file, char __user *buf, size_t count, loff_t *ppos)
+{
+	const size_t size = SECLOG_RING_SIZE - 8;
+	size_t start = (size_t)file->private_data;
+	size_t pos, n;
+	void *tmp;
+
+	if (*ppos < 0 || *ppos >= size)
+		return 0;
+
+	pos = (start + *ppos) % size;
+	n = min3(count, size - (size_t)*ppos, size - pos);
+	n = min_t(size_t, n, PAGE_SIZE);
+
+	tmp = kmalloc(n, GFP_KERNEL);
+	if (!tmp)
+		return -ENOMEM;
+	memcpy_fromio(tmp, seclog_ring + pos, n);
+	if (copy_to_user(buf, tmp, n)) {
+		kfree(tmp);
+		return -EFAULT;
+	}
+	kfree(tmp);
+	*ppos += n;
+
+	return n;
+}
+
+static const struct proc_ops seclog_proc_ops = {
+	.proc_open	= seclog_proc_open,
+	.proc_read	= seclog_proc_read,
+	.proc_lseek	= default_llseek,
+};
+
+static int __init seclog_proc_init(void)
+{
+	if (seclog_hdr && seclog_ring)
+		proc_create("last_kmsg", 0400, NULL, &seclog_proc_ops);
+	return 0;
+}
+fs_initcall(seclog_proc_init);
 
 
 /*
