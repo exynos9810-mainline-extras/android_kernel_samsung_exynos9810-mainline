@@ -12,6 +12,7 @@
 #include <linux/backlight.h>
 #include <linux/delay.h>
 #include <linux/device.h>
+#include <linux/gpio/consumer.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
 #include <linux/mutex.h>
@@ -27,6 +28,11 @@
 #include "exynos9810-dsim-panel.h"
 
 /* DSIM0 is left running by the bootloader with the panel attached. */
+#define EXYNOS9810_DSIM_DPHY_STATUS		0x001c
+#define EXYNOS9810_DSIM_DPHY_HS_CLK_READY	BIT(10)
+#define EXYNOS9810_DSIM_DPHY_CLK_STOPPED	BIT(8)
+#define EXYNOS9810_DSIM_CLK_CTRL		0x0020
+#define EXYNOS9810_DSIM_CLK_CTRL_REQUEST_HS	BIT(20)
 #define EXYNOS9810_DSIM_INTSRC			0x0050
 #define EXYNOS9810_DSIM_PKTHDR			0x0058
 #define EXYNOS9810_DSIM_PAYLOAD			0x005c
@@ -56,6 +62,10 @@
 /* as the vendor kernel waits after each */
 #define EXYNOS9810_STAR_SLEEP_IN_MS	100
 #define EXYNOS9810_STAR_SLEEP_OUT_MS	10
+#define EXYNOS9810_STAR_RESET_US	10000
+#define EXYNOS9810_STAR_RESET_DONE_US	10000
+#define EXYNOS9810_STAR_READY_US	20000
+#define EXYNOS9810_STAR_START_TRIES	3
 
 static const u8 exynos9810_panel_key1_enable[] = { 0x9f, 0xa5, 0xa5 };
 static const u8 exynos9810_panel_key1_disable[] = { 0x9f, 0x5a, 0x5a };
@@ -70,6 +80,9 @@ struct exynos9810_panel {
 	struct device *dev;
 	void __iomem *dsim;
 	struct backlight_device *backlight;
+	struct gpio_desc *reset;
+	/* high while the panel makes its voltages */
+	struct gpio_desc *ready;
 	struct exynos9810_star_panel panel;
 	unsigned int panel_brightness;
 	bool panel_enabled;
@@ -119,19 +132,12 @@ exynos9810_panel_dsim_write_header(struct exynos9810_panel *pan,
 }
 
 static int
-exynos9810_panel_dsim_write(struct exynos9810_panel *pan,
-			     const u8 *data, size_t len)
+exynos9810_panel_dsim_write_long(struct exynos9810_panel *pan, u8 type,
+				  const u8 *data, size_t len)
 {
 	size_t offset;
 	u32 header;
 	int ret;
-
-	if (!data || !len || len > U16_MAX)
-		return -EINVAL;
-
-	if (len == 1)
-		return exynos9810_panel_dsim_write_header(
-			pan, MIPI_DSI_DCS_SHORT_WRITE, data[0], 0, false);
 
 	ret = exynos9810_panel_dsim_wait_idle(pan);
 	if (ret)
@@ -149,12 +155,27 @@ exynos9810_panel_dsim_write(struct exynos9810_panel *pan,
 		writel(payload, pan->dsim + EXYNOS9810_DSIM_PAYLOAD);
 	}
 
-	header = MIPI_DSI_DCS_LONG_WRITE |
+	header = type |
 		 EXYNOS9810_DSIM_HEADER_DATA0(len & 0xff) |
 		 EXYNOS9810_DSIM_HEADER_DATA1((len >> 8) & 0xff);
 	writel(header, pan->dsim + EXYNOS9810_DSIM_PKTHDR);
 
 	return exynos9810_panel_dsim_wait_idle(pan);
+}
+
+static int
+exynos9810_panel_dsim_write(struct exynos9810_panel *pan,
+			     const u8 *data, size_t len)
+{
+	if (!data || !len || len > U16_MAX)
+		return -EINVAL;
+
+	if (len == 1)
+		return exynos9810_panel_dsim_write_header(
+			pan, MIPI_DSI_DCS_SHORT_WRITE, data[0], 0, false);
+
+	return exynos9810_panel_dsim_write_long(pan, MIPI_DSI_DCS_LONG_WRITE,
+						data, len);
 }
 
 static int
@@ -791,7 +812,43 @@ exynos9810_panel_write_panel_locked(struct exynos9810_panel *pan,
 	return disable_ret;
 }
 
-/* What the panel forgets while it sleeps, from the vendor's init sequence */
+/*
+ * How the frames are compressed: slices of 720x40 with 8 bits per pixel, as
+ * the bootloader set up the DECON.
+ */
+static int exynos9810_panel_write_dsc_locked(struct exynos9810_panel *pan)
+{
+	static const u8 pps[128] = {
+		0x11, 0x00, 0x00, 0x89, 0x30, 0x80, 0x0b, 0x90,
+		0x05, 0xa0, 0x00, 0x28, 0x02, 0xd0, 0x02, 0xd0,
+		0x02, 0x00, 0x02, 0x68, 0x00, 0x20, 0x04, 0x6c,
+		0x00, 0x0a, 0x00, 0x0c, 0x02, 0x77, 0x01, 0xe9,
+		0x18, 0x00, 0x10, 0xf0, 0x03, 0x0c, 0x20, 0x00,
+		0x06, 0x0b, 0x0b, 0x33, 0x0e, 0x1c, 0x2a, 0x38,
+		0x46, 0x54, 0x62, 0x69, 0x70, 0x77, 0x79, 0x7b,
+		0x7d, 0x7e, 0x01, 0x02, 0x01, 0x00, 0x09, 0x40,
+		0x09, 0xbe, 0x19, 0xfc, 0x19, 0xfa, 0x19, 0xf8,
+		0x1a, 0x38, 0x1a, 0x78, 0x1a, 0xb6, 0x2a, 0xf6,
+		0x2b, 0x34, 0x2b, 0x74, 0x3b, 0x74, 0x6b, 0xf4,
+	};
+	int ret;
+
+	ret = exynos9810_panel_dsim_write(pan, exynos9810_panel_key1_enable,
+					  ARRAY_SIZE(exynos9810_panel_key1_enable));
+	if (ret)
+		return ret;
+	ret = exynos9810_panel_dsim_write_header(pan, MIPI_DSI_COMPRESSION_MODE,
+						 1, 0, false);
+	if (!ret)
+		ret = exynos9810_panel_dsim_write_long(pan,
+						       MIPI_DSI_PICTURE_PARAMETER_SET,
+						       pps, sizeof(pps));
+	return exynos9810_panel_disable_panel_key(pan, exynos9810_panel_key1_disable,
+						  ARRAY_SIZE(exynos9810_panel_key1_disable),
+						  ret);
+}
+
+/* The vendor's init sequence, from SLEEP OUT to the brightness */
 static int exynos9810_panel_init_locked(struct exynos9810_panel *pan)
 {
 	static const u8 set_area[] = { 0x1a, 0x1f, 0x00, 0x00, 0x00, 0x00 };
@@ -802,7 +859,26 @@ static int exynos9810_panel_init_locked(struct exynos9810_panel *pan)
 		0xb9, 0x01, 0xb0, 0x81, 0x09, 0x00, 0x00, 0x00, 0x11, 0x03,
 	};
 	static const u8 isc[] = { 0xf6, 0x43 };
+	/* 1440x2960, not scaled up from a smaller picture */
+	static const u8 scaler[] = { 0xba, 0x01, 0x26, 0x08, 0x08, 0xf3 };
+	static const u8 caset[] = { MIPI_DCS_SET_COLUMN_ADDRESS, 0x00, 0x00, 0x05, 0x9f };
+	static const u8 paset[] = { MIPI_DCS_SET_PAGE_ADDRESS, 0x00, 0x00, 0x0b, 0x8f };
 	int ret;
+
+	ret = exynos9810_panel_dsim_write(pan, exynos9810_panel_key2_enable,
+					  ARRAY_SIZE(exynos9810_panel_key2_enable));
+	if (ret)
+		return ret;
+	ret = exynos9810_panel_dsim_write(pan, scaler, sizeof(scaler));
+	ret = exynos9810_panel_disable_panel_key(pan, exynos9810_panel_key2_disable,
+						 ARRAY_SIZE(exynos9810_panel_key2_disable),
+						 ret);
+	if (!ret)
+		ret = exynos9810_panel_dsim_write(pan, caset, sizeof(caset));
+	if (!ret)
+		ret = exynos9810_panel_dsim_write(pan, paset, sizeof(paset));
+	if (ret)
+		return ret;
 
 	ret = exynos9810_panel_dsim_write(pan, exynos9810_panel_key1_enable,
 					  ARRAY_SIZE(exynos9810_panel_key1_enable));
@@ -841,52 +917,6 @@ static int exynos9810_panel_init_locked(struct exynos9810_panel *pan)
 						  ret);
 }
 
-/*
- * A panel with only its display turned off keeps its oscillator and converters
- * running, for about 50 mA from the battery.
- */
-static int exynos9810_panel_sleep_locked(struct exynos9810_panel *pan, bool sleep)
-{
-	u8 command = sleep ? MIPI_DCS_ENTER_SLEEP_MODE : MIPI_DCS_EXIT_SLEEP_MODE;
-	s64 left;
-	int ret;
-
-	if (pan->asleep == sleep)
-		return 0;
-
-	if (!sleep) {
-		/* it must have gone to sleep before it can wake up */
-		left = EXYNOS9810_STAR_SLEEP_IN_MS -
-		       ktime_ms_delta(ktime_get(), pan->sleep_time);
-		if (left > 0)
-			msleep(left);
-	}
-
-	ret = exynos9810_panel_dsim_write(pan, exynos9810_panel_key1_enable,
-					  ARRAY_SIZE(exynos9810_panel_key1_enable));
-	if (ret)
-		return ret;
-	ret = exynos9810_panel_dsim_write(pan, &command, sizeof(command));
-	ret = exynos9810_panel_disable_panel_key(pan, exynos9810_panel_key1_disable,
-						 ARRAY_SIZE(exynos9810_panel_key1_disable),
-						 ret);
-	if (ret)
-		return ret;
-
-	pan->asleep = sleep;
-	if (sleep) {
-		pan->sleep_time = ktime_get();
-		return 0;
-	}
-
-	msleep(EXYNOS9810_STAR_SLEEP_OUT_MS);
-	ret = exynos9810_panel_init_locked(pan);
-	if (ret)
-		dev_warn(pan->dev, "panel setup after sleep failed: %d\n", ret);
-
-	return 0;
-}
-
 /* The colour engine sits in the panel and forgets with the panel's power */
 static int exynos9810_panel_write_color_mode_locked(struct exynos9810_panel *pan)
 {
@@ -921,6 +951,119 @@ static int exynos9810_panel_write_color_mode_locked(struct exynos9810_panel *pan
 			exynos9810_panel_key2_disable,
 			ARRAY_SIZE(exynos9810_panel_key2_disable));
 	return ret ? ret : disable_ret;
+}
+
+/* The clock lane runs all the time. A panel has to see it start to lock on. */
+static int exynos9810_panel_set_hs_clock(struct exynos9810_panel *pan, bool on)
+{
+	u32 want = on ? EXYNOS9810_DSIM_DPHY_HS_CLK_READY :
+			EXYNOS9810_DSIM_DPHY_CLK_STOPPED;
+	u32 value;
+
+	value = readl(pan->dsim + EXYNOS9810_DSIM_CLK_CTRL);
+	if (on)
+		value |= EXYNOS9810_DSIM_CLK_CTRL_REQUEST_HS;
+	else
+		value &= ~EXYNOS9810_DSIM_CLK_CTRL_REQUEST_HS;
+	writel(value, pan->dsim + EXYNOS9810_DSIM_CLK_CTRL);
+
+	return readl_poll_timeout(pan->dsim + EXYNOS9810_DSIM_DPHY_STATUS, value,
+				  value & want, 10, 10000);
+}
+
+/* SLEEP IN or SLEEP OUT */
+static int exynos9810_panel_write_sleep_locked(struct exynos9810_panel *pan, u8 command)
+{
+	int ret;
+
+	ret = exynos9810_panel_dsim_write(pan, exynos9810_panel_key1_enable,
+					  ARRAY_SIZE(exynos9810_panel_key1_enable));
+	if (ret)
+		return ret;
+	ret = exynos9810_panel_dsim_write(pan, &command, sizeof(command));
+	return exynos9810_panel_disable_panel_key(pan, exynos9810_panel_key1_disable,
+						  ARRAY_SIZE(exynos9810_panel_key1_disable),
+						  ret);
+}
+
+static int exynos9810_panel_start_locked(struct exynos9810_panel *pan)
+{
+	int value;
+	int ret;
+
+	if (pan->reset) {
+		ret = exynos9810_panel_set_hs_clock(pan, false);
+		if (ret)
+			dev_warn(pan->dev, "the clock lane did not stop\n");
+		gpiod_set_value_cansleep(pan->reset, 1);
+		usleep_range(EXYNOS9810_STAR_RESET_US, EXYNOS9810_STAR_RESET_US + 100);
+		gpiod_set_value_cansleep(pan->reset, 0);
+		usleep_range(EXYNOS9810_STAR_RESET_DONE_US,
+			     EXYNOS9810_STAR_RESET_DONE_US + 100);
+		ret = exynos9810_panel_set_hs_clock(pan, true);
+		if (ret)
+			return ret;
+	}
+
+	ret = exynos9810_panel_write_dsc_locked(pan);
+	if (ret)
+		return ret;
+	ret = exynos9810_panel_write_sleep_locked(pan, MIPI_DCS_EXIT_SLEEP_MODE);
+	if (ret)
+		return ret;
+	msleep(EXYNOS9810_STAR_SLEEP_OUT_MS);
+
+	ret = exynos9810_panel_init_locked(pan);
+	if (!ret && pan->backlight)
+		ret = exynos9810_panel_write_brightness_locked(pan, pan->panel_brightness);
+	if (!ret)
+		ret = exynos9810_panel_write_color_mode_locked(pan);
+	if (ret || !pan->ready)
+		return ret;
+
+	return read_poll_timeout(gpiod_get_value_cansleep, value, value > 0, 100,
+				 EXYNOS9810_STAR_READY_US, false, pan->ready);
+}
+
+/*
+ * A panel with only its display turned off keeps its oscillator and converters
+ * running, for about 50 mA from the battery. It does not come back in order
+ * from SLEEP IN alone: rows at the top and the bottom stay dark. Start it from
+ * reset like the vendor kernel, which even takes its supplies away.
+ */
+static int exynos9810_panel_sleep_locked(struct exynos9810_panel *pan, bool sleep)
+{
+	s64 left;
+	int ret;
+	int i;
+
+	if (pan->asleep == sleep)
+		return 0;
+
+	if (sleep) {
+		ret = exynos9810_panel_write_sleep_locked(pan, MIPI_DCS_ENTER_SLEEP_MODE);
+		if (ret)
+			return ret;
+		pan->asleep = true;
+		pan->sleep_time = ktime_get();
+		return 0;
+	}
+
+	/* it must have gone to sleep before it can wake up */
+	left = EXYNOS9810_STAR_SLEEP_IN_MS - ktime_ms_delta(ktime_get(), pan->sleep_time);
+	if (left > 0)
+		msleep(left);
+
+	for (i = 0; i < EXYNOS9810_STAR_START_TRIES; i++) {
+		ret = exynos9810_panel_start_locked(pan);
+		if (!ret) {
+			pan->asleep = false;
+			return 0;
+		}
+		dev_warn(pan->dev, "the panel did not start: %d\n", ret);
+	}
+
+	return ret;
 }
 
 /*
@@ -1023,7 +1166,6 @@ static int
 exynos9810_panel_set_panel_locked(struct exynos9810_panel *pan,
 				   bool enabled)
 {
-	bool brightness_restored = false;
 	int ret;
 
 	if (pan->panel_enabled == enabled)
@@ -1038,7 +1180,6 @@ exynos9810_panel_set_panel_locked(struct exynos9810_panel *pan,
 		ret = exynos9810_panel_green_screen_recovery_locked(pan);
 		if (ret)
 			return ret;
-		brightness_restored = true;
 	}
 
 	ret = exynos9810_panel_write_panel_locked(pan, enabled);
@@ -1048,14 +1189,7 @@ exynos9810_panel_set_panel_locked(struct exynos9810_panel *pan,
 	if (!enabled)
 		return exynos9810_panel_sleep_locked(pan, true);
 
-	if (exynos9810_panel_write_color_mode_locked(pan))
-		dev_warn(pan->dev, "cannot set the colour mode\n");
-
-	if (pan->backlight && !brightness_restored)
-		ret = exynos9810_panel_write_brightness_locked(
-			pan, pan->panel_brightness);
-
-	return ret;
+	return 0;
 }
 
 static void
@@ -1140,6 +1274,13 @@ struct exynos9810_panel *exynos9810_panel_create(struct device *dev, void __iome
 	pan->mdnie_ui = of_machine_is_compatible("samsung,starlte") ?
 			exynos9810_star_mdnie_ui : exynos9810_mdnie_ui;
 	mutex_init(&pan->lock);
+
+	pan->reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_LOW);
+	if (IS_ERR(pan->reset))
+		return ERR_CAST(pan->reset);
+	pan->ready = devm_gpiod_get_optional(dev, "panel-ready", GPIOD_IN);
+	if (IS_ERR(pan->ready))
+		return ERR_CAST(pan->ready);
 
 	drm_panel_add(&pan->follow);
 	ret = devm_add_action_or_reset(dev, exynos9810_panel_remove_follow, &pan->follow);

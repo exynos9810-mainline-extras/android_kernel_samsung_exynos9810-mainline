@@ -45,6 +45,8 @@
 		interrupt-names = "frame-done", "frame-start";
 		pinctrl-names = "default";
 		pinctrl-0 = <&decon_f_te>;
+		reset-gpios = <&gpa3 4 GPIO_ACTIVE_LOW>;
+		panel-ready-gpios = <&gpg2 2 GPIO_ACTIVE_HIGH>;
 		iommus = <&sysmmu_dpu1>;
 		memory-region = <&boot_scanout>;
 		clocks = <&acpm_dvfs CLK_ACPM_DVFS_MIF>, <&acpm_dvfs CLK_ACPM_DVFS_INT>,
