@@ -196,6 +196,7 @@ struct max77705_charger_data {
 	struct mutex		keepalive_lock;
 	bool			inhibit_charge;
 	bool			temp_blocked;
+	int			input_limit;
 };
 
 #endif /* __MAX77705_CHARGER_H */

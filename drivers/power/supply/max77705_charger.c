@@ -44,6 +44,8 @@ static enum power_supply_property max77705_charger_props[] = {
 static enum power_supply_property max77705_monitor_props[] = {
 	POWER_SUPPLY_PROP_ONLINE,
 	POWER_SUPPLY_PROP_STATUS,
+	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
+	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
 	POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR,
 };
 
@@ -433,6 +435,61 @@ static int max77705_get_battery_temp(int *temp)
 	return ret;
 }
 
+/* Charging currents of the vendor's table for what the port can deliver */
+#define MAX77705_INPUT_DEFAULT_UA	475000
+#define MAX77705_CHARGE_PC_UA		550000
+#define MAX77705_CHARGE_MAX_UA		2100000
+
+/*
+ * Follow what the USB-C controller found at the other end of the cable. The
+ * boot loader's limits only suit the port it was started from. The charger
+ * lowers its input current by itself when the input voltage sags.
+ */
+static int max77705_apply_limits(struct max77705_charger_data *chg)
+{
+	union power_supply_propval val;
+	int input, charge, ret;
+
+	ret = power_supply_get_property_from_supplier(chg->psy_chg,
+						      POWER_SUPPLY_PROP_CURRENT_MAX,
+						      &val);
+	if (ret)
+		return ret == -ENODEV ? 0 : ret;
+
+	input = val.intval ?: MAX77705_INPUT_DEFAULT_UA;
+	if (input >= 1800000)
+		charge = MAX77705_CHARGE_MAX_UA;
+	else
+		charge = max(input, MAX77705_CHARGE_PC_UA);
+
+	if (input == chg->input_limit)
+		return 0;
+
+	ret = regmap_field_write(chg->rfield[MAX77705_CHGPROT], MAX77705_CHGPROT_UNLOCKED);
+	if (ret)
+		return ret;
+	ret = max77705_set_integer(chg, MAX77705_CHG_CC_LIM,
+				   MAX77705_CURRENT_CHGIN_MIN,
+				   MAX77705_CURRENT_CHGIN_MAX,
+				   MAX77705_CURRENT_CHG_STEP, charge);
+	if (ret)
+		return ret;
+	/* code 0 already stands for one step */
+	ret = max77705_set_integer(chg, MAX77705_CHG_CHGIN_LIM,
+				   MAX77705_CURRENT_CHGIN_MIN,
+				   MAX77705_CURRENT_CHGIN_MAX,
+				   MAX77705_CURRENT_CHGIN_STEP,
+				   input - MAX77705_CURRENT_CHGIN_STEP);
+	if (ret)
+		return ret;
+
+	chg->input_limit = input;
+	dev_info(chg->dev, "input limit %d mA, charge current %d mA\n",
+		 input / 1000, charge / 1000);
+
+	return 0;
+}
+
 /*
  * Do for the firmware's charger setup what the vendor kernel does while a
  * supply is attached: enable charging while the battery temperature allows
@@ -449,6 +506,10 @@ static void max77705_keepalive(struct max77705_charger_data *chg)
 	unsigned int mode;
 
 	guard(mutex)(&chg->keepalive_lock);
+
+	ret = max77705_apply_limits(chg);
+	if (ret)
+		dev_err_ratelimited(chg->dev, "cannot set the current limits: %d\n", ret);
 
 	ret = max77705_get_online(chg->regmap, &online);
 	if (!ret && !online)
@@ -639,6 +700,11 @@ static const struct power_supply_desc max77705_charger_psy_desc = {
 	.set_property = max77705_set_property,
 };
 
+static void max77705_monitor_supplier_changed(struct power_supply *psy)
+{
+	max77705_queue_keepalive(power_supply_get_drvdata(psy));
+}
+
 static const struct power_supply_desc max77705_monitor_psy_desc = {
 	.name = "max77705-charger",
 	.type = POWER_SUPPLY_TYPE_USB,
@@ -647,6 +713,7 @@ static const struct power_supply_desc max77705_monitor_psy_desc = {
 	.get_property = max77705_chg_get_property,
 	.set_property = max77705_monitor_set_property,
 	.property_is_writeable = max77705_monitor_property_is_writeable,
+	.external_power_changed = max77705_monitor_supplier_changed,
 	.charge_behaviours = BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_AUTO) |
 			     BIT(POWER_SUPPLY_CHARGE_BEHAVIOUR_INHIBIT_CHARGE),
 };
