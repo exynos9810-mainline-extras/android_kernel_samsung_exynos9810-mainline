@@ -255,7 +255,9 @@ static int __init exynos4_clocksource_init(bool frc_shared)
 	if (clocksource_register_hz(&mct_frc, clk_rate))
 		panic("%s: can't register clocksource\n", mct_frc.name);
 
-	sched_clock_register(exynos4_read_sched_clock, 32, clk_rate);
+	/* arm64 has the architected counter, which is cheaper to read */
+	if (IS_ENABLED(CONFIG_ARM))
+		sched_clock_register(exynos4_read_sched_clock, 32, clk_rate);
 
 	return 0;
 }
