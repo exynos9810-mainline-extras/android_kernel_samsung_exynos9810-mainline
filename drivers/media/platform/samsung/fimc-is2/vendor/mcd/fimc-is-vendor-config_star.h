@@ -44,7 +44,8 @@
 
 #define USE_CAMERA_EMBEDDED_HEADER
 
-#define USE_CAMERA_MIPI_CLOCK_VARIATION
+/* not ported: needs the modem band notifier of the Samsung RIL bridge */
+/* #define USE_CAMERA_MIPI_CLOCK_VARIATION */
 #ifdef USE_CAMERA_MIPI_CLOCK_VARIATION
 /* #define USE_CAMERA_MIPI_CLOCK_VARIATION_RUNTIME */
 #endif

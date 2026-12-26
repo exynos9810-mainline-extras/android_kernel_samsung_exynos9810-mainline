@@ -123,8 +123,10 @@ fimc-is-y := \
 	vendor/mcd/fimc-is-device-af.o \
 	vendor/mcd/fimc-is-device-eeprom.o \
 	vendor/mcd/fimc-is-device-from.o \
-	vendor/mcd/fimc-is-device-ois_common.o \
-	vendor/mcd/fimc-is-device-ois_s6.o \
+	vendor/mcd/fimc-is-device-ois_common.o
+fimc-is-$(CONFIG_OIS_USE_RUMBA_S4) += vendor/mcd/fimc-is-device-ois_s4.o
+fimc-is-$(CONFIG_OIS_USE_RUMBA_S6) += vendor/mcd/fimc-is-device-ois_s6.o
+fimc-is-y += \
 	vendor/mcd/fimc-is-sec-define.o \
 	vendor/mcd/fimc-is-sysfs.o \
 	vendor/mcd/fimc-is-vender.o

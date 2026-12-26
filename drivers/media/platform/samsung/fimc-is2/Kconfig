@@ -14,8 +14,29 @@ config VIDEO_EXYNOS9810_FIMC_IS2
 	  Samsung 4.9 driver. It keeps the vendor V4L2 interface that the stock
 	  camera HAL uses.
 
+choice
+	prompt "Phone whose cameras are supported"
+	depends on VIDEO_EXYNOS9810_FIMC_IS2
+	default VIDEO_EXYNOS9810_FIMC_IS2_STAR2
+	help
+	  The driver fixes the number of rear cameras, the stabiliser and the
+	  accepted camera modules at build time, so one kernel only supports the
+	  cameras of one phone.
+
+config VIDEO_EXYNOS9810_FIMC_IS2_STAR
+	bool "Galaxy S9 (starlte)"
+	select CAMERA_STAR
+	select OIS_USE_RUMBA_S4
+
+config VIDEO_EXYNOS9810_FIMC_IS2_STAR2
+	bool "Galaxy S9+ (star2lte)"
+	select CAMERA_STAR2
+	select OIS_USE_RUMBA_S6
+
+endchoice
+
 # the configuration switches of the 4.9 driver that its sources test; the
-# S9+ build of that driver had all of them on
+# S9 and S9+ builds of that driver had all of them on
 config FIMC_IS_FEATURES
 	bool
 	select FIMC_IS_V6_0_0
@@ -32,12 +53,10 @@ config FIMC_IS_FEATURES
 	select SECURE_CAMERA_USE
 	select SENSOR_RETENTION_USE
 	select OIS_USE
-	select OIS_USE_RUMBA_S6
 	select AF_HOST_CONTROL
 	select CAMERA_EEPROM_SUPPORT_FRONT
 	select TORCH_CURRENT_CHANGE_SUPPORT
 	select USE_SIGNED_BINARY
-	select CAMERA_STAR2
 	select LEDS_IRIS_IRLED_SUPPORT
 
 config FIMC_IS_V6_0_0
@@ -82,6 +101,9 @@ config SENSOR_RETENTION_USE
 config OIS_USE
 	bool
 
+config OIS_USE_RUMBA_S4
+	bool
+
 config OIS_USE_RUMBA_S6
 	bool
 
@@ -95,6 +117,9 @@ config TORCH_CURRENT_CHANGE_SUPPORT
 	bool
 
 config USE_SIGNED_BINARY
+	bool
+
+config CAMERA_STAR
 	bool
 
 config CAMERA_STAR2
