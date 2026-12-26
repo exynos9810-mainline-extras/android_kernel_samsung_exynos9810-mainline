@@ -19,6 +19,7 @@ dtb-$(CONFIG_ARCH_EXYNOS) += \
 	exynos9810-star2lte.dtb		\
 	exynos9810-star2lte-native-display.dtb	\
 	exynos9810-starlte.dtb		\
+	exynos9810-starlte-native-display.dtb	\
 	exynos990-c1s.dtb		\
 	exynos990-r8s.dtb               \
 	exynos990-x1s.dtb		\

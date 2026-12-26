@@ -4,116 +4,179 @@
  *
  * Copyright (c) 2024 Markuss Broks <markuss.broks@gmail.com>
  * Copyright (c) 2024 Maksym Holovach <nergzd@nergzd723.xyz>
+ *
+ * The values are the ones of board revision 26 in Samsung's device tree.
  */
 
 /dts-v1/;
-#include "exynos9810.dtsi"
-#include <dt-bindings/gpio/gpio.h>
-#include <dt-bindings/input/input.h>
+#include "exynos9810-star-common.dtsi"
 
 / {
 	model = "Samsung Galaxy S9 (SM-G960F)";
 	compatible = "samsung,starlte", "samsung,exynos9810";
-	chassis-type = "handset";
 
-	chosen {
-		#address-cells = <2>;
-		#size-cells = <1>;
-		ranges;
-
-		framebuffer@cc000000 {
-			compatible = "simple-framebuffer";
-			reg = <0x0 0xcc000000 (1440 * 2960 * 4)>;
-			width = <1440>;
-			height = <2960>;
-			stride = <(1440 * 4)>;
-			format = "a8r8g8b8";
-		};
-	};
-
-	gpio-keys {
-		compatible = "gpio-keys";
-
-		pinctrl-0 = <&key_power &key_voldown &key_volup &key_wink>;
-		pinctrl-names = "default";
-
-		power-key {
-			label = "Power";
-			linux,code = <KEY_POWER>;
-			gpios = <&gpa2 4 GPIO_ACTIVE_LOW>;
-			wakeup-source;
-		};
-
-		voldown-key {
-			label = "Volume Down";
-			linux,code = <KEY_VOLUMEDOWN>;
-			gpios = <&gpa0 4 GPIO_ACTIVE_LOW>;
-		};
-
-		volup-key {
-			label = "Volume Up";
-			linux,code = <KEY_VOLUMEUP>;
-			gpios = <&gpa0 3 GPIO_ACTIVE_LOW>;
-		};
-
-		/* In stock firmware used for assistant. Map it as a camera button for now */
-		wink-key {
-			label = "Camera";
-			linux,code = <KEY_CAMERA>;
-			gpios = <&gpa0 6 GPIO_ACTIVE_LOW>;
-		};
-	};
-
-	memory@80000000 {
-		device_type = "memory";
-		reg = <0x0 0x80000000 0x3c800000>,
-		      <0x0 0xc0000000 0x20000000>,
-		      <0x0 0xe1900000 0x1e700000>,
-		      <0x8 0x80000000 0x80000000>;
-	};
+	/*
+	 * Revisions 20 to 25 only differ in the speed of the main camera's I2C
+	 * bus and in the audio mixer file. Older boards are prototypes with
+	 * another accelerometer orientation (18) or another charger (16, 17).
+	 */
+	model_info-hw_rev = <20>;
+	model_info-hw_rev_end = <255>;
 
 	reserved-memory {
-		#address-cells = <2>;
-		#size-cells = <1>;
-		ranges;
-
-		framebuffer@cc000000 {
-			reg = <0x0 0xcc000000 (1440 * 2960 * 4)>;
+		/*
+		 * RAM that backs the ISP library (DDK, VRA, RTA) and its heap.
+		 * The library is linked for a fixed address, so the driver maps
+		 * this region there (see fimc_is_lib_mem_map()).
+		 */
+		fimc_is_lib: fimc-is-lib@8fc000000 {
+			reg = <0x8 0xfc000000 0x3200000>;
 			no-map;
 		};
 	};
 };
 
-&oscclk {
-	clock-frequency = <26000000>;
+&ap_thermistor {
+	temperature-lookup-table =
+		<(-20000) 1607>,
+		<(-15000) 1560>,
+		<(-10000) 1505>,
+		<(-5000) 1440>,
+		<0 1363>,
+		<5000 1274>,
+		<10000 1179>,
+		<15000 1079>,
+		<20000 976>,
+		<25000 870>,
+		<30000 776>,
+		<35000 678>,
+		<40000 591>,
+		<45000 510>,
+		<50000 440>,
+		<55000 376>,
+		<60000 320>,
+		<65000 272>,
+		<70000 232>,
+		<75000 197>,
+		<80000 166>,
+		<85000 142>,
+		<90000 120>;
 };
 
-&pinctrl_alive {
-	key_power: key-power-pins {
-		samsung,pins = "gpa2-4";
-		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
-		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
-		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
-	};
+&fuel_gauge {
+	temperature-lookup-table =
+		<(-20000) 3676>,
+		<(-15000) 3564>,
+		<(-10000) 3446>,
+		<(-5000) 3294>,
+		<0 3116>,
+		<5000 2924>,
+		<10000 2702>,
+		<15000 2476>,
+		<20000 2239>,
+		<25000 2007>,
+		<30000 1769>,
+		<35000 1554>,
+		<40000 1361>,
+		<45000 1210>,
+		<50000 1013>,
+		<55000 864>,
+		<60000 737>,
+		<65000 626>,
+		<70000 535>,
+		<75000 451>,
+		<80000 385>,
+		<85000 327>,
+		<90000 275>;
+};
 
-	key_voldown: key-voldown-pins {
-		samsung,pins = "gpa0-4";
-		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
-		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
-		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
-	};
+&haptic {
+	maxim,max-duty-cycle-percent = <70>;
+};
 
-	key_volup: key-volup-pins {
-		samsung,pins = "gpa0-3";
-		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
-		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
-		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
-	};
+&sensorhub {
+	ssp-acc-position = <4>;
+	ssp-mag-array = [d8 52 6e 14 10 7b ff d1 d3
+			 36 46 25 b4 08 00 93 ff 71
+			 84 79 be fc fa 0f 09 28 b4];
+	ssp-thermi-up = /bits/ 16 <0x0bcf 0x0bae 0x0b88 0x0b57 0x0b1b 0x0ad4 0x0a7c 0x0a16
+			0x09a0 0x091f 0x088e 0x07f5 0x075a 0x06ce 0x0616 0x0575
+			0x04de 0x044f 0x03ce 0x0353 0x02ea 0x028b 0x0259>;
+	ssp-thermi-sub = /bits/ 16 <0x0bcd 0x0bae 0x0b87 0x0b57 0x0b1b 0x0ad3 0x0a7d 0x0a18
+			0x09a3 0x0923 0x0893 0x07fc 0x0763 0x06d3 0x061f 0x0581
+			0x04ea 0x045b 0x03da 0x0360 0x02f7 0x0296 0x0264>;
+};
 
-	key_wink: key-wink-pins {
-		samsung,pins = "gpa0-6";
-		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
-		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
-		samsung,pin-drv = <EXYNOS5420_PIN_DRV_LV1>;
+&touchscreen {
+	sec,firmware_name = "tsp_sec/y761_star1.fw";
+};
+
+&pmic {
+	regulators {
+		vdd_ldo32: LDO32 {
+			regulator-name = "vdd_ldo32";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <3375000>;
+			regulator-always-on;
+			regulator-ramp-delay = <12000>;
+			regulator-initial-mode = <2>;
+		};
+	};
+};
+
+&vdd_mcu_1p8 {
+	regulator-always-on;
+};
+
+&s2mpb02_ldo3 {
+	regulator-min-microvolt = <1050000>;
+};
+
+/* one rear camera, with a RUMBA S4 stabiliser that the sensor's reset resets */
+&fimc_is_vender {
+	rear_second_sensor_id = <0>;
+
+	camera_info2 {
+		valid = <0>;
+	};
+};
+
+&rear_ois {
+	compatible = "samsung,exynos5-fimc-is-ois-rumbaS4";
+	id = <0>;
+};
+
+&rear_sensor {
+	power_seq_id = <0>;
+};
+
+&rear_sensor_ois {
+	product_name = <1>;
+};
+
+/* the pins of the S9+'s telephoto camera are not connected */
+&pinctrl_peric0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&peric0_unused>;
+
+	peric0_unused: unused-pins {
+		samsung,pins = "gpg0-6", "gpg2-7";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+		samsung,pin-con-pdn = <EXYNOS_PIN_PDN_INPUT>;
+		samsung,pin-pud-pdn = <EXYNOS_PIN_PULL_DOWN>;
+	};
+};
+
+&pinctrl_peric1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&peric1_unused>;
+
+	peric1_unused: unused-pins {
+		samsung,pins = "gpc0-4", "gpc0-5", "gpc0-6", "gpc0-7";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+		samsung,pin-con-pdn = <EXYNOS_PIN_PDN_INPUT>;
+		samsung,pin-pud-pdn = <EXYNOS_PIN_PULL_DOWN>;
 	};
 };
