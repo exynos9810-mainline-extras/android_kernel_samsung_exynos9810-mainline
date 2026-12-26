@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Galaxy S9+ (star2lte) S2MPS18 PMIC rails, from the stock device tree
+ * Galaxy S9 and S9+ S2MPS18 PMIC rails, from the stock device tree
  */
 
 &pmic {
