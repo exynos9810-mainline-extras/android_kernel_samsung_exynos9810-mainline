@@ -2729,6 +2729,15 @@ static const struct samsung_cmu_info peris_cmu_info __initconst = {
 	.nr_clk_ids	= CLKS_NR_PERIS,
 };
 
+static void __init exynos9810_cmu_peris_init(struct device_node *np)
+{
+	exynos_arm64_register_cmu(NULL, np, &peris_cmu_info);
+}
+
+/* Register CMU_PERIS early, as it's needed for MCT timer */
+CLK_OF_DECLARE(exynos9810_cmu_peris, "samsung,exynos9810-cmu-peris",
+	       exynos9810_cmu_peris_init);
+
 /* ---- CMU_S2D (0x14400000) ---------------------------------------- */
 #define CLKS_NR_S2D	(6 + 1)
 
@@ -2865,7 +2874,6 @@ static const struct of_device_id exynos9810_cmu_of_match[] = {
 	{ .compatible = "samsung,exynos9810-cmu-mif", .data = &mif_cmu_info },
 	{ .compatible = "samsung,exynos9810-cmu-peric0", .data = &peric0_cmu_info },
 	{ .compatible = "samsung,exynos9810-cmu-peric1", .data = &peric1_cmu_info },
-	{ .compatible = "samsung,exynos9810-cmu-peris", .data = &peris_cmu_info },
 	{ .compatible = "samsung,exynos9810-cmu-s2d", .data = &s2d_cmu_info },
 	{ .compatible = "samsung,exynos9810-cmu-vts", .data = &vts_cmu_info },
 	{ }
