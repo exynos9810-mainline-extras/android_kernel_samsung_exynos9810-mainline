@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/net/bluetooth/samsung,bcm43xx-bt.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Broadcom BCM43xx Bluetooth power switch of Samsung phones
+
+maintainers:
+  - Sourajit Karmakar <sourajit.karmakar@gmail.com>
+
+description:
+  The power and sleep lines of a Broadcom Bluetooth chip whose serial port is
+  opened by user space, so that the chip is not a child of the port.
+
+properties:
+  compatible:
+    const: samsung,bcm43xx-bt
+
+  samsung,uart:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: Serial port the chip is connected to.
+
+  shutdown-gpios:
+    maxItems: 1
+    description: Powers the chip (BT_REG_ON).
+
+  device-wakeup-gpios:
+    maxItems: 1
+    description: Keeps the chip awake (BT_DEV_WAKE).
+
+  host-wakeup-gpios:
+    maxItems: 1
+    description: Raised by the chip before it sends (BT_HOST_WAKE).
+
+required:
+  - compatible
+  - samsung,uart
+  - shutdown-gpios
+  - device-wakeup-gpios
+  - host-wakeup-gpios
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+
+    bluetooth {
+        compatible = "samsung,bcm43xx-bt";
+        samsung,uart = <&serial_1>;
+        shutdown-gpios = <&bt_ioexpander 7 GPIO_ACTIVE_HIGH>;
+        device-wakeup-gpios = <&gpg2 0 GPIO_ACTIVE_HIGH>;
+        host-wakeup-gpios = <&gpa2 3 GPIO_ACTIVE_HIGH>;
+    };

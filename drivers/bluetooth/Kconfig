@@ -472,4 +472,13 @@ config BT_INTEL_PCIE
 
 	  Say Y here to compiler support for Intel Bluetooth PCIe device into
 	  the kernel or say M to compile it as module (btintel_pcie)
+
+config BT_BCM43XX_RFKILL
+	tristate "Broadcom BCM43xx Bluetooth power switch on Samsung phones"
+	depends on RFKILL && GPIOLIB && OF && SERIAL_SAMSUNG
+	help
+	  Power switch and sleep mode of the Broadcom BCM43xx Bluetooth chip of
+	  the Exynos phones, for a Bluetooth stack in user space that opens the
+	  serial port itself.
+
 endmenu
