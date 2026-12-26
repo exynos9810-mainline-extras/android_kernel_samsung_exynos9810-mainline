@@ -618,6 +618,29 @@ static void exynos9810_ufs_auto_hci_clk(struct exynos9810_ufs *ufs, bool en)
 	hci_writel(ufs, reg, HCI_FORCE_HCS);
 }
 
+/*
+ * Stop or restart the clocks of the controller, UniPro and the PHY while the
+ * link hibernates. The block's clock gates follow by themselves (HWACG).
+ */
+static void exynos9810_ufs_gate_clocks(struct exynos9810_ufs *ufs, bool gate)
+{
+	u32 reg;
+
+	if (!gate)
+		exynos9810_ufs_auto_hci_clk(ufs, false);
+
+	reg = hci_readl(ufs, HCI_CLKSTOP_CTRL);
+	if (gate)
+		reg |= CLK_STOP_ALL;
+	else
+		reg &= ~CLK_STOP_ALL;
+	hci_writel(ufs, reg, HCI_CLKSTOP_CTRL);
+
+	if (gate)
+		exynos9810_ufs_auto_hci_clk(ufs, true);
+	exynos9810_ufs_hwacg(ufs, gate);
+}
+
 static void exynos9810_ufs_config_intr(struct exynos9810_ufs *ufs, u32 errs,
 				       u32 reg)
 {
@@ -743,12 +766,7 @@ static int exynos9810_ufs_init(struct ufs_hba *hba)
 		      /* the CAL tables program the UniPro timeouts */
 		      UFSHCD_QUIRK_SKIP_DEF_UNIPRO_TIMEOUT_SETTING;
 
-	/*
-	 * Clock gating and hibern8 are left off for now: the unipro/hci gates
-	 * here are HWACG controlled and the vendor GATE_UFS_EMBD (QCH) path is
-	 * not modelled in the clock driver yet.
-	 */
-	hba->caps = 0;
+	hba->caps = UFSHCD_CAP_CLK_GATING | UFSHCD_CAP_HIBERN8_WITH_CLK_GATING;
 
 	/*
 	 * The PHY loses its state when isolated, so a link left in Hibern8
@@ -1040,12 +1058,15 @@ static void exynos9810_ufs_hibern8_notify(struct ufs_hba *hba,
 	struct exynos9810_ufs *ufs = ufshcd_get_variant(hba);
 	int ret = 0;
 
-	if (status == PRE_CHANGE && cmd == UIC_CMD_DME_HIBER_EXIT)
+	if (status == PRE_CHANGE && cmd == UIC_CMD_DME_HIBER_EXIT) {
+		exynos9810_ufs_gate_clocks(ufs, false);
 		ret = cal_config_uic(ufs, pre_h8_exit, &ufs->act_pmd,
 				     ufs->act_pmd.lane ?: 1);
-	else if (status == POST_CHANGE && cmd == UIC_CMD_DME_HIBER_ENTER)
+	} else if (status == POST_CHANGE && cmd == UIC_CMD_DME_HIBER_ENTER) {
 		ret = cal_config_uic(ufs, post_h8_enter, &ufs->act_pmd,
 				     ufs->act_pmd.lane ?: 1);
+		exynos9810_ufs_gate_clocks(ufs, true);
+	}
 
 	if (ret)
 		dev_err(hba->dev, "CAL hibern8 sequence failed: %d\n", ret);
