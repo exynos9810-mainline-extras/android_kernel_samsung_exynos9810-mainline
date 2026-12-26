@@ -136,18 +136,13 @@
 	};
 
 	bluetooth {
-		compatible = "rfkill-gpio";
-		label = "BCM4361 Bluetooth";
-		radio-type = "bluetooth";
+		compatible = "samsung,bcm43xx-bt";
+		samsung,uart = <&serial_1>;
 		shutdown-gpios = <&bt_ioexpander 7 GPIO_ACTIVE_HIGH>;
-		/*
-		 * BT_WAKE, not a reset: rfkill-gpio drives it together with
-		 * BT_REG_ON, which keeps the chip awake while the radio is on.
-		 */
-		reset-gpios = <&gpg2 0 GPIO_ACTIVE_HIGH>;
-		pinctrl-0 = <&bt_wake>;
+		device-wakeup-gpios = <&gpg2 0 GPIO_ACTIVE_HIGH>;
+		host-wakeup-gpios = <&gpa2 3 GPIO_ACTIVE_HIGH>;
+		pinctrl-0 = <&bt_wake>, <&bt_host_wake>;
 		pinctrl-names = "default";
-		default-blocked;
 	};
 
 	/* the iris sensor's buffers live in the TZASC-protected camera carve-out */
@@ -1068,6 +1063,12 @@
 		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
 	};
 
+
+	bt_host_wake: bt-host-wake-pins {
+		samsung,pins = "gpa2-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
 
 	wlan_host_wake: wlan-host-wake-pins {
 		samsung,pins = "gpa0-7";
