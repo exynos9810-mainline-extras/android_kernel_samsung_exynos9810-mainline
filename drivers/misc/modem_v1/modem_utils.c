@@ -1063,7 +1063,7 @@ void mif_enable_irq(struct modem_irq *irq)
 	spin_lock_irqsave(&irq->lock, flags);
 
 	if (irq->active) {
-		mif_err("%s(#%d) is already active <%pf>\n",
+		mif_err("%s(#%d) is already active <%ps>\n",
 			irq->name, irq->num, CALLER);
 		goto exit;
 	}
@@ -1072,7 +1072,7 @@ void mif_enable_irq(struct modem_irq *irq)
 
 	irq->active = true;
 
-	mif_info("%s(#%d) is enabled <%pf>\n",
+	mif_info("%s(#%d) is enabled <%ps>\n",
 		irq->name, irq->num, CALLER);
 
 exit:
@@ -1086,7 +1086,7 @@ void mif_disable_irq(struct modem_irq *irq)
 	spin_lock_irqsave(&irq->lock, flags);
 
 	if (!irq->active) {
-		mif_err("%s(#%d) is not active <%pf>\n",
+		mif_err("%s(#%d) is not active <%ps>\n",
 			irq->name, irq->num, CALLER);
 		goto exit;
 	}
@@ -1095,7 +1095,7 @@ void mif_disable_irq(struct modem_irq *irq)
 
 	irq->active = false;
 
-	mif_info("%s(#%d) is disabled <%pf>\n",
+	mif_info("%s(#%d) is disabled <%ps>\n",
 		irq->name, irq->num, CALLER);
 
 exit:

@@ -149,7 +149,7 @@ static inline bool ipc_active(struct mem_link_device *mld)
 	struct modem_ctl *mc = ld->mc;
 
 	if (unlikely(!cp_online(mc))) {
-		mif_err("%s<->%s: %s.state %s != ONLINE <%pf>\n",
+		mif_err("%s<->%s: %s.state %s != ONLINE <%ps>\n",
 			ld->name, mc->name, mc->name, mc_state(mc), CALLER);
 		return false;
 	}
@@ -158,14 +158,14 @@ static inline bool ipc_active(struct mem_link_device *mld)
 		unsigned int magic = get_magic(mld);
 		unsigned int access = get_access(mld);
 		if (magic != MEM_IPC_MAGIC || access != 1) {
-			mif_err("%s<->%s: ERR! magic:0x%X access:%d <%pf>\n",
+			mif_err("%s<->%s: ERR! magic:0x%X access:%d <%ps>\n",
 				ld->name, mc->name, magic, access, CALLER);
 			return false;
 		}
 	}
 
 	if (atomic_read(&mld->forced_cp_crash)) {
-		mif_err("%s<->%s: ERR! forced_cp_crash:%d <%pf>\n",
+		mif_err("%s<->%s: ERR! forced_cp_crash:%d <%ps>\n",
 			ld->name, mc->name, atomic_read(&mld->forced_cp_crash),
 			CALLER);
 		return false;
@@ -279,13 +279,13 @@ static void shmem_forced_cp_crash(struct mem_link_device *mld,
 	set_access(mld, 0);
 
 	if (atomic_inc_return(&mld->forced_cp_crash) > 1) {
-		mif_err("%s: ALREADY in progress <%pf>\n",
+		mif_err("%s: ALREADY in progress <%ps>\n",
 			ld->name, CALLER);
 		return;
 	}
 
 	if (!cp_online(mc) && !cp_booting(mc)) {
-		mif_err("%s: %s.state %s != ONLINE <%pf>\n",
+		mif_err("%s: %s.state %s != ONLINE <%ps>\n",
 			ld->name, mc->name, mc_state(mc), CALLER);
 		return;
 	}
@@ -317,7 +317,7 @@ static void shmem_forced_cp_crash(struct mem_link_device *mld,
 	send_ipc_irq(mld, cmd2int(CMD_CRASH_EXIT));
 	mcu_ipc_reg_dump(0);
 
-	mif_err("%s->%s: CP_CRASH_REQ by %d, %s <%pf>\n",
+	mif_err("%s->%s: CP_CRASH_REQ by %d, %s <%ps>\n",
 				ld->name, mc->name,
 				crash_reason_owner, crash_reason_string,
 				CALLER);
