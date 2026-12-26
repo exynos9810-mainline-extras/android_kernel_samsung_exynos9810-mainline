@@ -457,10 +457,10 @@ extern int debug_sensor;
 	pr_warning("[WRN]" fmt "\n", ##args)
 
 #if defined(DEBUG_LOG_MEMORY)
-#define fimc_is_err(fmt, ...)	printk(KERN_DEBUG fmt, ##__VA_ARGS__)
-#define fimc_is_warn(fmt, ...)	printk(KERN_DEBUG fmt, ##__VA_ARGS__)
+#define fimc_is_err(fmt, ...)	pr_err(fmt, ##__VA_ARGS__)
+#define fimc_is_warn(fmt, ...)	pr_warn(fmt, ##__VA_ARGS__)
 #define fimc_is_dbg(fmt, ...)	printk(KERN_DEBUG fmt, ##__VA_ARGS__)
-#define fimc_is_info(fmt, ...)	printk(KERN_DEBUG fmt, ##__VA_ARGS__)
+#define fimc_is_info(fmt, ...)	pr_debug(fmt, ##__VA_ARGS__)
 #define fimc_is_cont(fmt, ...)	printk(KERN_DEBUG fmt, ##__VA_ARGS__)
 #else
 #define fimc_is_err(fmt, ...)	pr_err(fmt, ##__VA_ARGS__)
