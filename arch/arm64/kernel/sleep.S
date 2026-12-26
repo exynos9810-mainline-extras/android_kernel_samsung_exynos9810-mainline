@@ -3,6 +3,7 @@
 #include <linux/linkage.h>
 #include <asm/asm-offsets.h>
 #include <asm/assembler.h>
+#include <asm/cputype.h>
 #include <asm/smp.h>
 
 	.text
@@ -50,6 +51,21 @@
 	lsr	\mask ,\mask, \rs3
 	orr	\dst, \dst, \mask		// dst|=(aff3>>rs3)
 	.endm
+
+/*
+ * The hash is built from the numbering in the device tree, which is the one the
+ * firmware uses: core in affinity level 0, cluster in level 1. Cores with the MT
+ * bit set, like the Cortex-A55, report the thread in level 0 and are one level
+ * off. Without the shift, cores of both clusters end up with the same index and
+ * resume with each other's context.
+ */
+	.macro mpidr_drop_thread, mpidr
+	tst	\mpidr, #MPIDR_MT_BITMASK
+	b.eq	.Lno_thread\@
+	lsr	\mpidr, \mpidr, #MPIDR_LEVEL_BITS
+.Lno_thread\@:
+	.endm
+
 /*
  * Save CPU state in the provided sleep_stack_data area, and publish its
  * location for cpu_resume()'s use in sleep_save_stash.
@@ -77,6 +93,7 @@ SYM_FUNC_START(__cpu_suspend_enter)
 	/* find the mpidr_hash */
 	ldr_l	x1, sleep_save_stash
 	mrs	x7, mpidr_el1
+	mpidr_drop_thread x7
 	adr_l	x9, mpidr_hash
 	ldr	x10, [x9, #MPIDR_HASH_MASK]
 	/*
@@ -118,6 +135,7 @@ SYM_FUNC_START(_cpu_resume)
 	bl	finalise_el2
 
 	mrs	x1, mpidr_el1
+	mpidr_drop_thread x1
 	adr_l	x8, mpidr_hash		// x8 = struct mpidr_hash virt address
 
 	/* retrieve mpidr_hash members to compute the hash */
