@@ -8,6 +8,7 @@ struct device;
 struct exynos9810_panel;
 
 struct exynos9810_panel *exynos9810_panel_create(struct device *dev, void __iomem *dsim);
+int exynos9810_panel_wake(struct exynos9810_panel *pan);
 int exynos9810_panel_set_enabled(struct exynos9810_panel *pan, bool enabled);
 
 #endif

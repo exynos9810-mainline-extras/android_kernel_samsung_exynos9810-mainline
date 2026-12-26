@@ -53,6 +53,9 @@
 #define EXYNOS9810_STAR_DEFAULT_COLOR_MODE	4
 #define EXYNOS9810_STAR_GREENFIX_FRAME_US	16700
 #define EXYNOS9810_STAR_GREENFIX_WAIT_US	126000
+/* as the vendor kernel waits after each */
+#define EXYNOS9810_STAR_SLEEP_IN_MS	100
+#define EXYNOS9810_STAR_SLEEP_OUT_MS	10
 
 static const u8 exynos9810_panel_key1_enable[] = { 0x9f, 0xa5, 0xa5 };
 static const u8 exynos9810_panel_key1_disable[] = { 0x9f, 0x5a, 0x5a };
@@ -70,6 +73,8 @@ struct exynos9810_panel {
 	struct exynos9810_star_panel panel;
 	unsigned int panel_brightness;
 	bool panel_enabled;
+	bool asleep;
+	ktime_t sleep_time;
 	bool panel_greenfix;
 	unsigned int color_mode;
 	const u8 * const *mdnie_ui;
@@ -786,6 +791,102 @@ exynos9810_panel_write_panel_locked(struct exynos9810_panel *pan,
 	return disable_ret;
 }
 
+/* What the panel forgets while it sleeps, from the vendor's init sequence */
+static int exynos9810_panel_init_locked(struct exynos9810_panel *pan)
+{
+	static const u8 set_area[] = { 0x1a, 0x1f, 0x00, 0x00, 0x00, 0x00 };
+	static const u8 te_on[] = { MIPI_DCS_SET_TEAR_ON, 0x00 };
+	static const u8 err_fg[] = { 0xed, 0x4c };
+	static const u8 ffc[] = { 0xc5, 0x0d, 0x10, 0xb4, 0x3e, 0x01 };
+	static const u8 tsp_hsync[] = {
+		0xb9, 0x01, 0xb0, 0x81, 0x09, 0x00, 0x00, 0x00, 0x11, 0x03,
+	};
+	static const u8 isc[] = { 0xf6, 0x43 };
+	int ret;
+
+	ret = exynos9810_panel_dsim_write(pan, exynos9810_panel_key1_enable,
+					  ARRAY_SIZE(exynos9810_panel_key1_enable));
+	if (ret)
+		return ret;
+	ret = exynos9810_panel_dsim_write(pan, set_area, sizeof(set_area));
+	if (!ret)
+		ret = exynos9810_panel_dsim_write(pan, te_on, sizeof(te_on));
+	ret = exynos9810_panel_disable_panel_key(pan, exynos9810_panel_key1_disable,
+						 ARRAY_SIZE(exynos9810_panel_key1_disable),
+						 ret);
+	if (ret)
+		return ret;
+
+	ret = exynos9810_panel_dsim_write(pan, exynos9810_panel_key2_enable,
+					  ARRAY_SIZE(exynos9810_panel_key2_enable));
+	if (ret)
+		return ret;
+	ret = exynos9810_panel_dsim_write(pan, err_fg, sizeof(err_fg));
+	if (!ret)
+		ret = exynos9810_panel_dsim_write(pan, exynos9810_panel_key3_enable,
+						  ARRAY_SIZE(exynos9810_panel_key3_enable));
+	if (!ret) {
+		/* follows the frequency of the link */
+		ret = exynos9810_panel_dsim_write(pan, ffc, sizeof(ffc));
+		ret = exynos9810_panel_disable_panel_key(pan, exynos9810_panel_key3_disable,
+							 ARRAY_SIZE(exynos9810_panel_key3_disable),
+							 ret);
+	}
+	if (!ret)
+		ret = exynos9810_panel_dsim_write(pan, tsp_hsync, sizeof(tsp_hsync));
+	if (!ret)
+		ret = exynos9810_panel_dsim_write_offset(pan, 3, isc, sizeof(isc));
+	return exynos9810_panel_disable_panel_key(pan, exynos9810_panel_key2_disable,
+						  ARRAY_SIZE(exynos9810_panel_key2_disable),
+						  ret);
+}
+
+/*
+ * A panel with only its display turned off keeps its oscillator and converters
+ * running, for about 50 mA from the battery.
+ */
+static int exynos9810_panel_sleep_locked(struct exynos9810_panel *pan, bool sleep)
+{
+	u8 command = sleep ? MIPI_DCS_ENTER_SLEEP_MODE : MIPI_DCS_EXIT_SLEEP_MODE;
+	s64 left;
+	int ret;
+
+	if (pan->asleep == sleep)
+		return 0;
+
+	if (!sleep) {
+		/* it must have gone to sleep before it can wake up */
+		left = EXYNOS9810_STAR_SLEEP_IN_MS -
+		       ktime_ms_delta(ktime_get(), pan->sleep_time);
+		if (left > 0)
+			msleep(left);
+	}
+
+	ret = exynos9810_panel_dsim_write(pan, exynos9810_panel_key1_enable,
+					  ARRAY_SIZE(exynos9810_panel_key1_enable));
+	if (ret)
+		return ret;
+	ret = exynos9810_panel_dsim_write(pan, &command, sizeof(command));
+	ret = exynos9810_panel_disable_panel_key(pan, exynos9810_panel_key1_disable,
+						 ARRAY_SIZE(exynos9810_panel_key1_disable),
+						 ret);
+	if (ret)
+		return ret;
+
+	pan->asleep = sleep;
+	if (sleep) {
+		pan->sleep_time = ktime_get();
+		return 0;
+	}
+
+	msleep(EXYNOS9810_STAR_SLEEP_OUT_MS);
+	ret = exynos9810_panel_init_locked(pan);
+	if (ret)
+		dev_warn(pan->dev, "panel setup after sleep failed: %d\n", ret);
+
+	return 0;
+}
+
 /* The colour engine sits in the panel and forgets with the panel's power */
 static int exynos9810_panel_write_color_mode_locked(struct exynos9810_panel *pan)
 {
@@ -927,6 +1028,11 @@ exynos9810_panel_set_panel_locked(struct exynos9810_panel *pan,
 
 	if (pan->panel_enabled == enabled)
 		return 0;
+	if (enabled) {
+		ret = exynos9810_panel_sleep_locked(pan, false);
+		if (ret)
+			return ret;
+	}
 	if (enabled && pan->backlight &&
 	    READ_ONCE(pan->panel_greenfix)) {
 		ret = exynos9810_panel_green_screen_recovery_locked(pan);
@@ -939,10 +1045,13 @@ exynos9810_panel_set_panel_locked(struct exynos9810_panel *pan,
 	if (ret)
 		return ret;
 
-	if (enabled && exynos9810_panel_write_color_mode_locked(pan))
+	if (!enabled)
+		return exynos9810_panel_sleep_locked(pan, true);
+
+	if (exynos9810_panel_write_color_mode_locked(pan))
 		dev_warn(pan->dev, "cannot set the colour mode\n");
 
-	if (enabled && pan->backlight && !brightness_restored)
+	if (pan->backlight && !brightness_restored)
 		ret = exynos9810_panel_write_brightness_locked(
 			pan, pan->panel_brightness);
 
@@ -970,6 +1079,19 @@ exynos9810_panel_run_boot_greenfix(struct exynos9810_panel *pan)
 
 	dev_info(pan->dev,
 		 "STAR boot green-screen recovery applied\n");
+}
+
+/* let the panel take frames, it shows them once it is enabled */
+int exynos9810_panel_wake(struct exynos9810_panel *pan)
+{
+	int ret;
+
+	mutex_lock(&pan->lock);
+	ret = exynos9810_panel_sleep_locked(pan, false);
+	mutex_unlock(&pan->lock);
+	if (ret)
+		dev_warn(pan->dev, "cannot wake the panel: %d\n", ret);
+	return ret;
 }
 
 int exynos9810_panel_set_enabled(struct exynos9810_panel *pan, bool enabled)

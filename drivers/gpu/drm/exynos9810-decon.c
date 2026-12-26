@@ -384,7 +384,7 @@ static void decon_enable(struct drm_crtc *crtc, struct drm_atomic_commit *state)
 	decon_vote_fabric(ctx);
 	drm_crtc_vblank_on(crtc);
 	if (ctx->panel)
-		exynos9810_panel_set_enabled(ctx->panel, true);
+		exynos9810_panel_wake(ctx->panel);
 }
 
 static void decon_disable(struct drm_crtc *crtc, struct drm_atomic_commit *state)
@@ -541,11 +541,23 @@ static const struct drm_mode_config_funcs mode_config_funcs = {
 static void decon_commit_tail(struct drm_atomic_commit *state)
 {
 	struct drm_device *drm = state->dev;
+	struct drm_crtc_state *new;
+	struct drm_crtc *crtc;
+	int i;
 
 	drm_atomic_helper_commit_modeset_disables(drm, state);
 	drm_atomic_helper_commit_modeset_enables(drm, state);
 	drm_atomic_helper_commit_planes(drm, state, DRM_PLANE_COMMIT_ACTIVE_ONLY);
 	drm_atomic_helper_fake_vblank(state);
+	for_each_new_crtc_in_state(state, crtc, new, i) {
+		struct exynos9810_decon *ctx = container_of(crtc, struct exynos9810_decon, crtc);
+
+		if (!ctx->panel || !new->active || !drm_atomic_crtc_needs_modeset(new))
+			continue;
+		/* have the first frame on its way before the panel shows its memory */
+		drm_atomic_helper_wait_for_flip_done(drm, state);
+		exynos9810_panel_set_enabled(ctx->panel, true);
+	}
 	drm_atomic_helper_commit_hw_done(state);
 	drm_atomic_helper_wait_for_flip_done(drm, state);
 	drm_atomic_helper_cleanup_planes(drm, state);
