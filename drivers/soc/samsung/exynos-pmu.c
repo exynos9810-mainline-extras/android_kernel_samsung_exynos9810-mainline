@@ -666,10 +666,62 @@ static int exynos9810_cpuhp_unprepare(unsigned int cpu)
 	return 0;
 }
 
+/*
+ * C2 cuts the core's power with the same hand-shake as hotplug. Nothing may
+ * idle between this and the PSCI call, which cpuidle makes with interrupts off.
+ * A core whose hand-shake fails must not enter C2.
+ */
+static int exynos9810_cpu_pm_notify(struct notifier_block *nb,
+				    unsigned long action, void *v)
+{
+	struct exynos_pmu_context *context = pmu_context;
+	unsigned int cpu = smp_processor_id();
+	int ret;
+
+	switch (action) {
+	case CPU_PM_ENTER:
+		if (READ_ONCE(context->sys_inreboot))
+			return NOTIFY_BAD;
+		ret = __exynos9810_cpu_power_off(context, cpu);
+		if (!ret)
+			return NOTIFY_OK;
+		__exynos9810_cpu_power_on(context, cpu);
+		return NOTIFY_BAD;
+	case CPU_PM_ENTER_FAILED:
+	case CPU_PM_EXIT:
+		__exynos9810_cpu_power_on(context, cpu);
+		return NOTIFY_OK;
+	}
+
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block exynos9810_cpu_pm_nb = {
+	.notifier_call = exynos9810_cpu_pm_notify,
+	/* The last to run before the core sleeps, so nothing can fail later */
+	.priority = INT_MIN,
+};
+
+static int exynos9810_reboot_notify(struct notifier_block *nb,
+				    unsigned long event, void *v)
+{
+	/* The firmware resets the chip, all cores have to be up for that */
+	WRITE_ONCE(pmu_context->sys_inreboot, true);
+
+	return NOTIFY_OK;
+}
+
+static struct notifier_block exynos9810_reboot_nb = {
+	.notifier_call = exynos9810_reboot_notify,
+	.priority = INT_MAX,
+};
+
 static void exynos9810_remove_cpuhp(void *data)
 {
 	struct exynos_pmu_context *context = data;
 
+	unregister_reboot_notifier(&exynos9810_reboot_nb);
+	cpu_pm_unregister_notifier(&exynos9810_cpu_pm_nb);
 	cpuhp_remove_state_nocalls(context->exynos9810_online_state);
 	cpuhp_remove_state_nocalls(CPUHP_AP_EXYNOS9810_CPU_POWER_STARTING);
 	cpuhp_remove_state_nocalls(context->exynos9810_prepare_state);
@@ -719,6 +771,10 @@ static int exynos9810_setup_cpuhp(struct device *dev)
 		return ret;
 	}
 	context->exynos9810_online_state = ret;
+
+	/* cpuidle starts after this driver, no core is in C2 yet */
+	cpu_pm_register_notifier(&exynos9810_cpu_pm_nb);
+	register_reboot_notifier(&exynos9810_reboot_nb);
 
 	ret = devm_add_action_or_reset(dev, exynos9810_remove_cpuhp, context);
 	if (ret)
