@@ -9,6 +9,8 @@
 #include <linux/bitmap.h>
 #include <linux/cpuhotplug.h>
 #include <linux/cpu_pm.h>
+#include <linux/cpumask.h>
+#include <linux/moduleparam.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/init.h>
@@ -19,7 +21,11 @@
 #include <linux/platform_device.h>
 #include <linux/delay.h>
 #include <linux/reboot.h>
+#include <linux/percpu.h>
 #include <linux/regmap.h>
+#include <linux/smp.h>
+#include <linux/spinlock.h>
+#include <linux/suspend.h>
 
 #include <linux/soc/samsung/exynos-regs-pmu.h>
 #include <linux/soc/samsung/exynos-pmu.h>
@@ -31,6 +37,22 @@
 #define EXYNOS9810_PMU_CPU_INFORM_BASE		0x0860
 #define EXYNOS9810_PMU_CPU_INFORM_STRIDE	0x0004
 #define EXYNOS9810_CPU_INFORM_C2		0x00000001
+#define EXYNOS9810_CPU_INFORM_CPD		0x00000002
+#define EXYNOS9810_CPU_INFORM_SICD		0x00000003
+#define EXYNOS9810_PMU_IDLE_IP_MASK(i)		(0x03f0 + 4 * (i))
+#define EXYNOS9810_PMU_WAKEUP_MASK		0x0610
+#define EXYNOS9810_PMU_WAKEUP_MASK2		0x0614
+#define EXYNOS9810_PMU_WAKEUP_MASK3		0x0618
+#define EXYNOS9810_PMU_WAKEUP_MASK4		0x0644
+#define EXYNOS9810_PMU_CPUCL1_NONCPU_STATUS	0x2044
+
+/* PSCI power states without the "powerdown" type bit; both lose the context */
+#define EXYNOS9810_PSCI_SICD			0x00000001
+#define EXYNOS9810_PSCI_CPD			0x01000000
+
+/* Interrupt mask of the APM2AP mailbox, this bit announces a cluster power-off */
+#define EXYNOS9810_MBOX_INTMR0			0x0010
+#define EXYNOS9810_MBOX_CLUSTER_OFF		BIT(24)
 
 #define EXYNOS9810_PMU_EVENT_ENABLE_GRP2		0x7f08
 /* Power state of the CPUCL1 (Mongoose) cores, 0 when off */
@@ -667,6 +689,184 @@ static int exynos9810_cpuhp_unprepare(unsigned int cpu)
 }
 
 /*
+ * Two states below C2, entered only from suspend-to-idle, when all devices are
+ * suspended and no timer is due:
+ *
+ * CPD:  the last big core takes the rest of its cluster down with it.
+ * SICD: all cores are in C2 and the power management firmware stops the PLLs
+ *       and buses. The memory goes into self refresh as well if no other
+ *       master (audio, modem) asked for it. Everything keeps its state.
+ *
+ * The firmware refuses SICD while the big cluster has power.
+ */
+static bool exynos9810_sicd = true;
+module_param_named(sicd, exynos9810_sicd, bool, 0644);
+MODULE_PARM_DESC(sicd, "Exynos 9810: enter the system idle state in suspend-to-idle");
+
+static DEFINE_RAW_SPINLOCK(exynos9810_c2_lock);
+static struct cpumask exynos9810_c2_mask;
+static bool exynos9810_cpd;
+static void __iomem *exynos9810_apm2ap;
+/* PSCI power state to use instead of the one of C2 */
+static DEFINE_PER_CPU(u32, exynos9810_psci_state);
+
+static const struct {
+	unsigned int reg;
+	u32 val;
+} exynos9810_sicd_regs[] = {
+	/* wait for the DVFS firmware only; the drivers are suspended */
+	{ EXYNOS9810_PMU_IDLE_IP_MASK(0), 0xffffffff },
+	{ EXYNOS9810_PMU_IDLE_IP_MASK(1), 0xffffffff },
+	{ EXYNOS9810_PMU_IDLE_IP_MASK(2), 0xffffffff },
+	{ EXYNOS9810_PMU_IDLE_IP_MASK(3), 0xfffffffe },
+	{ EXYNOS9810_PMU_WAKEUP_MASK, 0x400001e0 },
+	{ EXYNOS9810_PMU_WAKEUP_MASK2, 0 },
+	{ EXYNOS9810_PMU_WAKEUP_MASK3, 0 },
+	{ EXYNOS9810_PMU_WAKEUP_MASK4, 0 },
+};
+
+static int exynos9810_cpu_inform(struct exynos_pmu_context *context,
+				 unsigned int cpu, u32 val)
+{
+	unsigned int inform;
+	u32 mask;
+	int ret;
+
+	ret = exynos9810_cpu_power_ids(cpu, &inform, &mask);
+	if (ret)
+		return ret;
+
+	return regmap_write(context->pmureg, EXYNOS9810_PMU_CPU_INFORM_BASE +
+			    inform * EXYNOS9810_PMU_CPU_INFORM_STRIDE, val);
+}
+
+static void exynos9810_apm2ap_cluster_off(bool off)
+{
+	u32 val = readl(exynos9810_apm2ap + EXYNOS9810_MBOX_INTMR0);
+
+	if (off)
+		val |= EXYNOS9810_MBOX_CLUSTER_OFF;
+	else
+		val &= ~EXYNOS9810_MBOX_CLUSTER_OFF;
+	writel(val, exynos9810_apm2ap + EXYNOS9810_MBOX_INTMR0);
+}
+
+static void exynos9810_cpd_prepare(struct exynos_pmu_context *context,
+				   unsigned int cpu)
+{
+	unsigned int i;
+
+	for_each_online_cpu(i)
+		if (exynos9810_is_mongoose_cpu(i) &&
+		    !cpumask_test_cpu(i, &exynos9810_c2_mask))
+			return;
+
+	if (exynos9810_cpu_inform(context, cpu, EXYNOS9810_CPU_INFORM_CPD))
+		return;
+
+	exynos9810_apm2ap_cluster_off(true);
+	exynos9810_cpd = true;
+	this_cpu_write(exynos9810_psci_state, EXYNOS9810_PSCI_CPD);
+}
+
+static void exynos9810_sicd_prepare(struct exynos_pmu_context *context,
+				    unsigned int cpu)
+{
+	unsigned int status = 0, i;
+
+	/*
+	 * CPU0 is the one to enter SICD. The interrupts of the LITTLE cluster
+	 * are not held back for a big core.
+	 */
+	if (cpu) {
+		arch_smp_send_reschedule(0);
+		return;
+	}
+
+	if (!exynos9810_cpd)
+		return;
+
+	/*
+	 * The last big core may still be on its way down. Timekeeping is
+	 * suspended here, which rules out the helpers that poll with a timeout.
+	 */
+	for (i = 0; ; i++) {
+		if (regmap_read(context->pmureg,
+				EXYNOS9810_PMU_CPUCL1_NONCPU_STATUS, &status))
+			return;
+		if (!(status & EXYNOS9810_PMU_CPU_STATUS_ON))
+			break;
+		if (i == 400)
+			return;
+		udelay(5);
+	}
+
+	for (i = 0; i < ARRAY_SIZE(exynos9810_sicd_regs); i++)
+		if (regmap_write(context->pmureg, exynos9810_sicd_regs[i].reg,
+				 exynos9810_sicd_regs[i].val))
+			return;
+
+	if (exynos9810_cpu_inform(context, cpu, EXYNOS9810_CPU_INFORM_SICD))
+		return;
+
+	this_cpu_write(exynos9810_psci_state, EXYNOS9810_PSCI_SICD);
+}
+
+static void exynos9810_deep_prepare(struct exynos_pmu_context *context,
+				    unsigned int cpu)
+{
+	lockdep_assert_held(&exynos9810_c2_lock);
+
+	if (!exynos9810_sicd || !exynos9810_apm2ap || !idle_should_enter_s2idle())
+		return;
+
+	if (exynos9810_is_mongoose_cpu(cpu))
+		exynos9810_cpd_prepare(context, cpu);
+
+	if (cpumask_subset(cpu_online_mask, &exynos9810_c2_mask))
+		exynos9810_sicd_prepare(context, cpu);
+}
+
+static void exynos9810_deep_exit(unsigned int cpu)
+{
+	lockdep_assert_held(&exynos9810_c2_lock);
+
+	if (exynos9810_cpd && exynos9810_is_mongoose_cpu(cpu)) {
+		exynos9810_apm2ap_cluster_off(false);
+		exynos9810_cpd = false;
+	}
+	this_cpu_write(exynos9810_psci_state, 0);
+}
+
+/* The state to ask the firmware for, called with the context already saved */
+noinstr u32 exynos9810_cpu_suspend_state(u32 state)
+{
+	return raw_cpu_read(exynos9810_psci_state) ?: state;
+}
+
+static void exynos9810_unmap_apm2ap(void *data)
+{
+	iounmap(exynos9810_apm2ap);
+	exynos9810_apm2ap = NULL;
+}
+
+/* The mailbox belongs to the ACPM driver, which leaves this register alone */
+static int exynos9810_map_apm2ap(struct device *dev)
+{
+	struct device_node *np __free(device_node) =
+		of_parse_phandle(dev->of_node, "samsung,acpm", 0);
+
+	if (!np)
+		return 0;
+
+	exynos9810_apm2ap = of_iomap(np, 0);
+	if (!exynos9810_apm2ap)
+		return -ENOMEM;
+
+	return devm_add_action_or_reset(dev, exynos9810_unmap_apm2ap, NULL);
+}
+
+/*
  * C2 cuts the core's power with the same hand-shake as hotplug. Nothing may
  * idle between this and the PSCI call, which cpuidle makes with interrupts off.
  * A core whose hand-shake fails must not enter C2.
@@ -678,18 +878,25 @@ static int exynos9810_cpu_pm_notify(struct notifier_block *nb,
 	unsigned int cpu = smp_processor_id();
 	int ret;
 
+	guard(raw_spinlock_irqsave)(&exynos9810_c2_lock);
+
 	switch (action) {
 	case CPU_PM_ENTER:
 		if (READ_ONCE(context->sys_inreboot))
 			return NOTIFY_BAD;
 		ret = __exynos9810_cpu_power_off(context, cpu);
-		if (!ret)
-			return NOTIFY_OK;
-		__exynos9810_cpu_power_on(context, cpu);
-		return NOTIFY_BAD;
+		if (ret) {
+			__exynos9810_cpu_power_on(context, cpu);
+			return NOTIFY_BAD;
+		}
+		cpumask_set_cpu(cpu, &exynos9810_c2_mask);
+		exynos9810_deep_prepare(context, cpu);
+		return NOTIFY_OK;
 	case CPU_PM_ENTER_FAILED:
 	case CPU_PM_EXIT:
 		__exynos9810_cpu_power_on(context, cpu);
+		cpumask_clear_cpu(cpu, &exynos9810_c2_mask);
+		exynos9810_deep_exit(cpu);
 		return NOTIFY_OK;
 	}
 
@@ -745,6 +952,10 @@ static int exynos9810_setup_cpuhp(struct device *dev)
 		return -ENOMEM;
 
 	mutex_init(&context->exynos9810_cpu_lock);
+
+	ret = exynos9810_map_apm2ap(dev);
+	if (ret)
+		return ret;
 
 	ret = cpuhp_setup_state_nocalls(CPUHP_BP_PREPARE_DYN,
 					"soc/exynos9810:prepare",

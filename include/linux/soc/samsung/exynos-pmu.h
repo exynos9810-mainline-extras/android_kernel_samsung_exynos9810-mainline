@@ -43,6 +43,7 @@ static inline struct regmap *exynos_get_pmu_regmap_by_phandle(struct device_node
 int exynos9810_cpu_system_init(void);
 bool exynos9810_cpu_power_ready(unsigned int cpu);
 int exynos9810_cpu_wait_off(unsigned int cpu);
+u32 exynos9810_cpu_suspend_state(u32 state);
 #else
 static inline int exynos9810_cpu_system_init(void)
 {
@@ -52,6 +53,11 @@ static inline int exynos9810_cpu_system_init(void)
 static inline bool exynos9810_cpu_power_ready(unsigned int cpu)
 {
 	return true;
+}
+
+static __always_inline u32 exynos9810_cpu_suspend_state(u32 state)
+{
+	return state;
 }
 
 static inline int exynos9810_cpu_wait_off(unsigned int cpu)

@@ -18,6 +18,7 @@
 #include <linux/psci.h>
 #include <linux/reboot.h>
 #include <linux/slab.h>
+#include <linux/soc/samsung/exynos-pmu.h>
 #include <linux/suspend.h>
 
 #include <uapi/linux/psci.h>
@@ -490,7 +491,7 @@ late_initcall(psci_debugfs_init)
 #ifdef CONFIG_CPU_IDLE
 static noinstr int psci_suspend_finisher(unsigned long state)
 {
-	u32 power_state = state;
+	u32 power_state = exynos9810_cpu_suspend_state(state);
 	phys_addr_t pa_cpu_resume;
 
 	pa_cpu_resume = __pa_symbol_nodebug((unsigned long)cpu_resume);
