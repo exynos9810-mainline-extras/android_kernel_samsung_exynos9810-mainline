@@ -528,6 +528,13 @@ static int exynos_wkup_irq_set_wake(struct irq_data *irqd, unsigned int on)
 	pr_debug("wake %s for irq %u (%s-%lu)\n", str_enabled_disabled(on),
 		irqd->irq, bank->name, irqd->hwirq);
 
+	/*
+	 * The mask only covers the controller that programs it. The pins of a
+	 * second one would end up in the bits of the first.
+	 */
+	if (!bank->drvdata->retention_ctrl)
+		return 0;
+
 	if (!on)
 		eint_wake_mask_values[0] |= bit;
 	else
@@ -549,9 +556,9 @@ exynos_pinctrl_set_eint_wakeup_mask(struct samsung_pinctrl_drv_data *drvdata,
 	}
 
 	pmu_regs = drvdata->retention_ctrl->priv;
-	dev_info(drvdata->dev,
-		 "Setting external wakeup interrupt mask: 0x%x\n",
-		 eint_wake_mask_values[0]);
+	dev_dbg(drvdata->dev,
+		"Setting external wakeup interrupt mask: 0x%x\n",
+		eint_wake_mask_values[0]);
 
 	regmap_write(pmu_regs, irq_chip->eint_wake_mask_reg,
 		     eint_wake_mask_values[0]);
