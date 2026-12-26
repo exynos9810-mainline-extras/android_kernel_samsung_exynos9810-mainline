@@ -15,12 +15,14 @@
 #include <linux/io.h>
 #include <linux/iopoll.h>
 #include <linux/mutex.h>
+#include <linux/of.h>
 #include <linux/slab.h>
 #include <drm/drm_connector.h>
 #include <drm/drm_panel.h>
 #include <video/mipi_display.h>
 
 #include "exynos9810-star-panel.h"
+#include "exynos9810-star-mdnie.h"
 #include "exynos9810-star2-mdnie.h"
 #include "exynos9810-dsim-panel.h"
 
@@ -70,6 +72,7 @@ struct exynos9810_panel {
 	bool panel_enabled;
 	bool panel_greenfix;
 	unsigned int color_mode;
+	const u8 * const *mdnie_ui;
 	/* Serializes DSIM command packets and the panel state. */
 	struct mutex lock;
 };
@@ -390,6 +393,7 @@ static int
 exynos9810_panel_calibrate_panel(struct exynos9810_panel *pan)
 {
 	u8 mtp[EXYNOS9810_STAR_MTP_LEN];
+	u8 id[EXYNOS9810_STAR_ID_LEN];
 	u8 elvss_temp;
 	int disable_ret;
 	int ret;
@@ -418,6 +422,11 @@ exynos9810_panel_calibrate_panel(struct exynos9810_panel *pan)
 	if (ret < 0)
 		goto disable_keys;
 
+	/* without an ID, take the default version of the panel */
+	ret = exynos9810_panel_dsim_read_panel(pan, 0x04, 0, id, sizeof(id));
+	if (ret < 0)
+		memset(id, 0, sizeof(id));
+
 	ret = 0;
 disable_keys:
 	disable_ret = exynos9810_panel_disable_calibration_keys(pan);
@@ -426,8 +435,10 @@ disable_keys:
 	if (ret)
 		return ret;
 
+	dev_info(pan->dev, "panel ID %*phN\n", (int)sizeof(id), id);
+
 	return exynos9810_star_panel_calibrate(
-		&pan->panel, mtp, sizeof(mtp), elvss_temp);
+		&pan->panel, id, mtp, sizeof(mtp), elvss_temp);
 }
 
 static int
@@ -786,7 +797,7 @@ static int exynos9810_panel_write_color_mode_locked(struct exynos9810_panel *pan
 		{ 0xde, EXYNOS9810_MDNIE_DE_LEN },
 		{ 0xdd, EXYNOS9810_MDNIE_DD_LEN },
 	};
-	const u8 *table = exynos9810_mdnie_ui[pan->color_mode];
+	const u8 *table = pan->mdnie_ui[pan->color_mode];
 	u8 packet[1 + EXYNOS9810_MDNIE_DE_LEN];
 	int disable_ret;
 	int ret;
@@ -834,7 +845,7 @@ static ssize_t mode_store(struct device *dev, struct device_attribute *attr,
 	if (ret)
 		return ret;
 	if (mode >= ARRAY_SIZE(exynos9810_mdnie_ui) ||
-	    !exynos9810_mdnie_ui[mode])
+	    !pan->mdnie_ui[mode])
 		return -EINVAL;
 
 	mutex_lock(&pan->lock);
@@ -858,11 +869,12 @@ static DEVICE_ATTR_RO(mode_max);
 static ssize_t mode_list_show(struct device *dev, struct device_attribute *attr,
 			      char *buf)
 {
+	struct exynos9810_panel *pan = dev_get_drvdata(dev);
 	unsigned int mode;
 	int len = 0;
 
 	for (mode = 0; mode < ARRAY_SIZE(exynos9810_mdnie_ui); mode++)
-		if (exynos9810_mdnie_ui[mode])
+		if (pan->mdnie_ui[mode])
 			len += sysfs_emit_at(buf, len, "%u ", mode);
 	buf[len - 1] = '\n';
 	return len;
@@ -1001,6 +1013,10 @@ struct exynos9810_panel *exynos9810_panel_create(struct device *dev, void __iome
 	pan->panel_enabled = true;
 	pan->panel_brightness = EXYNOS9810_STAR_DEFAULT_BRIGHTNESS;
 	pan->color_mode = EXYNOS9810_STAR_DEFAULT_COLOR_MODE;
+	static_assert(ARRAY_SIZE(exynos9810_star_mdnie_ui) ==
+		      ARRAY_SIZE(exynos9810_mdnie_ui));
+	pan->mdnie_ui = of_machine_is_compatible("samsung,starlte") ?
+			exynos9810_star_mdnie_ui : exynos9810_mdnie_ui;
 	mutex_init(&pan->lock);
 
 	drm_panel_add(&pan->follow);

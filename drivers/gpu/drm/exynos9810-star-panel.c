@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Samsung S6E3HA8 panel calibration, for the STAR2_A3_S0 of the Galaxy S9+ and
- * the STAR_A3_S0 of the Galaxy S9
+ * the STAR_A3_S0 and STAR_A3_S1 of the Galaxy S9
  *
  * The panel stores per-unit gamma offsets in MTP register 0xc8.  Generate
  * the normal 2-400 nit gamma payloads once, then keep the command path free
@@ -16,6 +16,7 @@
 
 #include "exynos9810-panel-dimming.h"
 #include "exynos9810-star-panel-dimming.h"
+#include "exynos9810-star-s1-panel-dimming.h"
 #include "exynos9810-star2-panel-dimming.h"
 #include "exynos9810-star-panel.h"
 
@@ -105,6 +106,34 @@ static const u8 exynos9810_star_aor[][2] = {
 	{ 0x01, 0x7c }, { 0x01, 0x7c }, { 0x01, 0x7c },
 	{ 0x01, 0x7a }, { 0x01, 0x3b }, { 0x00, 0xff },
 	{ 0x00, 0xaf }, { 0x00, 0x37 }, { 0x00, 0x0c },
+	{ 0x00, 0x0c }, { 0x00, 0x0c },
+};
+
+static const u8 exynos9810_star_s1_aor[][2] = {
+	{ 0x0b, 0x72 }, { 0x0b, 0x5e }, { 0x0b, 0x40 },
+	{ 0x0b, 0x24 }, { 0x0b, 0x0e }, { 0x0a, 0xee },
+	{ 0x0a, 0xd0 }, { 0x0a, 0xb2 }, { 0x0a, 0x92 },
+	{ 0x0a, 0x70 }, { 0x0a, 0x45 }, { 0x0a, 0x21 },
+	{ 0x09, 0xf3 }, { 0x09, 0xcc }, { 0x09, 0xac },
+	{ 0x09, 0x8a }, { 0x09, 0x68 }, { 0x09, 0x48 },
+	{ 0x09, 0x28 }, { 0x09, 0x09 }, { 0x08, 0xc5 },
+	{ 0x08, 0xa7 }, { 0x08, 0x60 }, { 0x08, 0x47 },
+	{ 0x08, 0x03 }, { 0x07, 0xbf }, { 0x07, 0x7d },
+	{ 0x07, 0x3b }, { 0x06, 0xfd }, { 0x06, 0xb5 },
+	{ 0x06, 0x51 }, { 0x05, 0xec }, { 0x05, 0x7e },
+	{ 0x05, 0x16 }, { 0x04, 0xa8 }, { 0x04, 0x62 },
+	{ 0x04, 0x62 }, { 0x04, 0x62 }, { 0x04, 0x62 },
+	{ 0x04, 0x62 }, { 0x04, 0x62 }, { 0x04, 0x62 },
+	{ 0x04, 0x62 }, { 0x04, 0x62 }, { 0x04, 0x62 },
+	{ 0x04, 0x62 }, { 0x04, 0x62 }, { 0x04, 0x62 },
+	{ 0x04, 0x62 }, { 0x04, 0x62 }, { 0x04, 0x62 },
+	{ 0x04, 0x62 }, { 0x04, 0x62 }, { 0x04, 0x60 },
+	{ 0x03, 0xd1 }, { 0x03, 0x42 }, { 0x02, 0x98 },
+	{ 0x01, 0xda }, { 0x01, 0x44 }, { 0x01, 0x44 },
+	{ 0x01, 0x44 }, { 0x01, 0x44 }, { 0x01, 0x44 },
+	{ 0x01, 0x44 }, { 0x01, 0x44 }, { 0x01, 0x44 },
+	{ 0x01, 0x42 }, { 0x00, 0xf7 }, { 0x00, 0xbb },
+	{ 0x00, 0x72 }, { 0x00, 0x25 }, { 0x00, 0x0c },
 	{ 0x00, 0x0c }, { 0x00, 0x0c },
 };
 
@@ -276,6 +305,15 @@ static const struct exynos9810_star_variant exynos9810_star_a3_s0 = {
 	.vint = 0x17,
 };
 
+static const struct exynos9810_star_variant exynos9810_star_a3_s1 = {
+	.name = "s6e3ha8-star-a3-s1",
+	.dim_lut = star_a3_s1_dimming_lut,
+	.aor = exynos9810_star_s1_aor,
+	.irc_fixed = exynos9810_star_irc_fixed,
+	.irc = exynos9810_star_irc,
+	.vint = 0x17,
+};
+
 static const struct exynos9810_star_variant exynos9810_star2_a3_s0 = {
 	.name = "s6e3ha8-star2-a3-s0",
 	.dim_lut = star2_a3_s0_dimming_lut,
@@ -358,8 +396,19 @@ static void exynos9810_star_copy_gamma(u8 *output, u32 value, u32 point,
 	}
 }
 
+/* The S9 has two panels, which the last byte of the panel ID tells apart. */
+static const struct exynos9810_star_variant *
+exynos9810_star_panel_variant(const u8 *id)
+{
+	if (!of_machine_is_compatible("samsung,starlte"))
+		return &exynos9810_star2_a3_s0;
+	if ((id[2] & GENMASK(5, 0)) == 0x04)
+		return &exynos9810_star_a3_s1;
+	return &exynos9810_star_a3_s0;
+}
+
 int exynos9810_star_panel_calibrate(struct exynos9810_star_panel *panel,
-				    const u8 *mtp, size_t mtp_len,
+				    const u8 *id, const u8 *mtp, size_t mtp_len,
 				    u8 elvss_temp)
 {
 	struct dimming_init_info init = exynos9810_star_dimming_init;
@@ -368,7 +417,7 @@ int exynos9810_star_panel_calibrate(struct exynos9810_star_panel *panel,
 	unsigned int index;
 	int ret;
 
-	if (!panel || !mtp || mtp_len != EXYNOS9810_STAR_MTP_LEN)
+	if (!panel || !id || !mtp || mtp_len != EXYNOS9810_STAR_MTP_LEN)
 		return -EINVAL;
 	if (panel->calibrated)
 		return 0;
@@ -381,6 +430,8 @@ int exynos9810_star_panel_calibrate(struct exynos9810_star_panel *panel,
 		      EXYNOS9810_STAR_NR_LUMINANCE);
 	static_assert(ARRAY_SIZE(exynos9810_star_irc) ==
 		      EXYNOS9810_STAR_NR_LUMINANCE);
+	static_assert(ARRAY_SIZE(exynos9810_star_s1_aor) ==
+		      EXYNOS9810_STAR_NR_LUMINANCE);
 	static_assert(ARRAY_SIZE(exynos9810_star2_aor) ==
 		      EXYNOS9810_STAR_NR_LUMINANCE);
 	static_assert(ARRAY_SIZE(exynos9810_star2_irc) ==
@@ -389,13 +440,12 @@ int exynos9810_star_panel_calibrate(struct exynos9810_star_panel *panel,
 		      EXYNOS9810_STAR_NR_LUMINANCE);
 	static_assert(ARRAY_SIZE(star_a3_s0_dimming_lut) ==
 		      EXYNOS9810_STAR_NR_LUMINANCE);
+	static_assert(ARRAY_SIZE(star_a3_s1_dimming_lut) ==
+		      EXYNOS9810_STAR_NR_LUMINANCE);
 	static_assert(ARRAY_SIZE(star2_a3_s0_dimming_lut) ==
 		      EXYNOS9810_STAR_NR_LUMINANCE);
 
-	if (of_machine_is_compatible("samsung,starlte"))
-		panel->variant = &exynos9810_star_a3_s0;
-	else
-		panel->variant = &exynos9810_star2_a3_s0;
+	panel->variant = exynos9810_star_panel_variant(id);
 	init.name = panel->variant->name;
 	init.dim_lut = panel->variant->dim_lut;
 
