@@ -464,11 +464,8 @@ exynos9810_panel_write_brightness_locked(
 	u8 aor[] = { 0xb1, 0x00, 0x00 };
 	u8 tset[] = { 0xb5, 0x19, 0x00, 0x00 };
 	u8 elvss_temp[] = { 0xb5, pan->panel.elvss_temp };
-	u8 vgh_vint[] = { 0xf4, 0xeb, 0x23 };
-	u8 irc[] = {
-		0xb8, 0x25, 0x69, 0xca, 0x8c, 0x06, 0x45, 0x3c, 0x6f,
-		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-	};
+	u8 vgh_vint[] = { 0xf4, 0xeb, 0x00 };
+	u8 irc[1 + EXYNOS9810_STAR_IRC_FIXED_LEN + 9] = { 0xb8 };
 	u8 poc_comp2[] = { 0xb8, 0x00, 0x00 };
 	int disable_ret;
 	unsigned int index;
@@ -484,6 +481,8 @@ exynos9810_panel_write_brightness_locked(
 	aor[2] = setting.aor[1];
 	tset[2] = setting.mps;
 	tset[3] = setting.elvss;
+	vgh_vint[2] = setting.vint;
+	memcpy(&irc[1], setting.irc_fixed, EXYNOS9810_STAR_IRC_FIXED_LEN);
 	for (index = 0; index < 3; index++) {
 		irc[9 + index * 3] = setting.irc[index];
 		irc[10 + index * 3] = setting.irc[index];
