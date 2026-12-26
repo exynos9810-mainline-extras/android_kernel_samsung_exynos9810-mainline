@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Samsung Exynos 9810 USB DRD PHY (high speed part)
+ * Samsung Exynos 9810 USB DRD PHY
  *
  * Ported from the Samsung downstream 4.9 vendor driver
- * (drivers/phy/phy-exynos-usbdrd.c and the "usb3p1" PHY CAL).
+ * (drivers/phy/phy-exynos-usbdrd.c and the "usb3p1" and "usbdp" PHY CAL).
  *
- * Only the UTMI (USB 2.0) side is supported here. The SuperSpeed side of the
- * combo (USB/DP) PHY is not ported yet, so the controller has to be limited
- * to high speed.
+ * PHY 0 is the UTMI (USB 2.0) side, PHY 1 the SuperSpeed side of the USB/DP
+ * combo PHY. DisplayPort is not supported.
  *
  * Copyright (c) 2017 Samsung Electronics Co., Ltd.
  */
@@ -15,13 +14,17 @@
 #include <linux/bitfield.h>
 #include <linux/clk.h>
 #include <linux/delay.h>
+#include <linux/gpio/consumer.h>
 #include <linux/io.h>
+#include <linux/iopoll.h>
 #include <linux/mfd/syscon.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/phy/phy.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
+#include <linux/usb/typec_mux.h>
 
 /* USBCON (link + PHY control) registers */
 #define USBCON_LINK_CTRL		0x04
@@ -40,13 +43,20 @@
 #define LINKPORT_HUB_PORT_SEL_OCD_U2		BIT(2)
 
 #define USBCON_CLKRST			0x20
+#define CLKRST_LINK_PCLK_SEL		BIT(7)
 #define CLKRST_PHY_SW_RST		BIT(3)
 #define CLKRST_PHY_RST_SEL		BIT(2)
 #define CLKRST_PORT_RST			BIT(1)
 #define CLKRST_LINK_SW_RST		BIT(0)
 
 #define USBCON_COMBO_PMA_CTRL		0x48
+#define PMA_PLL_REF_REQ			GENMASK(11, 10)
+#define PMA_REF_FREQ			GENMASK(9, 8)
 #define PMA_LOW_PWRN			BIT(4)
+#define PMA_TRSV_SW_RST			BIT(3)
+#define PMA_CMN_SW_RST			BIT(2)
+#define PMA_INIT_SW_RST			BIT(1)
+#define PMA_APB_SW_RST			BIT(0)
 
 #define USBCON_UTMI			0x50
 #define UTMI_FORCE_VBUSVALID		BIT(5)
@@ -79,6 +89,81 @@
 
 /* PMU: PHY isolation (bit 0 set = PHY active) */
 #define PMU_USB2_PHY_CONTROL_MASK	BIT(0)
+#define PMU_USBDP_PHY_CONTROL_MASK	BIT(0)
+
+/* USB/DP combo PHY, PMA registers. All of them are 8 bits wide. */
+#define PMA_CMN_R0E			0x0038
+#define PMA_CMN_R0F			0x003c
+#define PMA_CMN_R10			0x0040
+#define PMA_CMN_R24			0x0090
+#define CMN24_SSC_EN			BIT(0)
+#define PMA_CMN_R25			0x0094
+#define PMA_CMN_R26			0x0098
+#define PMA_CMN_R27			0x009c
+#define PMA_CMN_R2C			0x00b0
+#define CMN2C_MAN_USBDP_MODE		GENMASK(2, 1)
+#define CMN2C_MAN_USBDP_MODE_EN		BIT(0)
+#define PMA_CMN_R2D			0x00b4
+#define CMN2D_USB_TX1_SEL		BIT(5)
+#define CMN2D_USB_TX3_SEL		BIT(4)
+#define CMN2D_LCPLL_SSCDIV		GENMASK(3, 0)
+#define PMA_CMN_R2F			0x00bc
+#define CMN2F_PLL_LOCK_DONE		BIT(0)
+#define PMA_TRSV_R01			0x00c4
+#define TRSV01_LEQ_ISEL_GEN2		GENMASK(7, 6)
+#define TRSV01_CTLE_SEL			GENMASK(3, 2)
+#define PMA_TRSV_R02			0x00c8
+#define TRSV02_LEQ_CSEL_GEN2		GENMASK(7, 4)
+#define PMA_TRSV_R03			0x00cc
+#define TRSV03_LEQ_RSEL_GEN2		GENMASK(5, 3)
+#define TRSV03_LEQ_RSEL_GEN1		GENMASK(2, 0)
+#define PMA_TRSV_R0A			0x00e8
+#define TRSV0A_CAL_OFFSET_DIFP		GENMASK(7, 4)
+#define PMA_TRSV_R0B			0x00ec
+#define TRSV0B_CAL_OFFSET_DIFN		GENMASK(3, 0)
+#define PMA_TRSV_R0C			0x00f0
+#define TRSV0C_TX_DE_EMP_LVL		GENMASK(7, 4)
+#define TRSV0C_TX_DRVR_LVL		GENMASK(3, 0)
+#define PMA_TRSV_R0D			0x00f4
+#define TRSV0D_MAN_DE_EMP_EN		BIT(0)
+#define PMA_TRSV_R1F			0x013c
+#define TRSV1F_FBB_MAN_SEL		BIT(0)
+#define PMA_TRSV_R21			0x0144
+#define PMA_TRSV_R23			0x014c
+#define PMA_TRSV_R24			0x0150
+#define TRSV24_MAN_TX_RCV_DET_EN	BIT(7)
+#define PMA_TRSV_R34			0x0190
+#define PMA_TRSV_R38			0x01a0
+#define PMA_TRSV_R3D			0x01b4
+#define PMA_TRSV_R4B			0x01ec
+#define TRSV4B_CDR_FLD_PLL_MODE_DONE	BIT(3)
+#define PMA_TRSV_R56			0x0218
+#define TRSV56_LFPS_IUP_CTRL		GENMASK(7, 5)
+#define TRSV56_LFPS_IUP_CTRL_EN		BIT(0)
+#define PMA_TRSV_R59			0x0224
+#define TRSV59_TX_IUP_CTRL		GENMASK(5, 3)
+#define PMA_DP_R16			0x0858
+#define PMA_DP_R1A			0x0868
+#define PMA_DP_R56			0x0958
+#define PMA_DP_R5A			0x0968
+#define PMA_DP_RB3			0x0acc
+#define DPB3_LANE_PORT1			BIT(7)
+#define DPB3_LANE_PORT0			(BIT(6) | BIT(1) | BIT(0))
+
+/* USB/DP combo PHY, PCS registers */
+#define PCS_FRONT_END_MODE_VEC		0x0200
+#define PCS_EN_REALIGN			BIT(0)
+#define PCS_EBUF_PARAM			0x0204
+#define PCS_NUM_INIT_BUFFERING		GENMASK(20, 16)
+#define PCS_SKP_INSERT_TH		GENMASK(12, 8)
+#define PCS_SKP_REMOVE_TH		GENMASK(4, 0)
+#define PCS_BACK_END_MODE_VEC		0x020c
+#define PCS_DISABLE_DATA_MASK		BIT(0)
+#define PCS_DET_COMP_EN_SET		0x0300
+#define PCS_COMP_EN_ASSERT		GENMASK(5, 0)
+#define PCS_OUT_VEC_3			0x042c
+#define PCS_DYN_CON_BGR_BIAS		BIT(1)
+#define PCS_SEL_OUT_BGR_BIAS		BIT(0)
 
 struct exynos9810_usb_tune {
 	u8 tx_vref;
@@ -105,6 +190,17 @@ struct exynos9810_usbdrd_phy {
 	/* index 0: device mode, 1: host mode */
 	struct exynos9810_usb_tune tune[2];
 	bool host;
+
+	/* SuperSpeed side */
+	void __iomem *pma;
+	void __iomem *pcs;
+	u32 pmu_offset_dp;
+	struct phy *ss_phy;
+	struct gpio_desc *port_gpio;
+	struct mutex ss_lock;		/* protects the fields below */
+	enum typec_orientation orientation;
+	bool ss_init;
+	bool ss_on;
 };
 
 static u32 rd(struct exynos9810_usbdrd_phy *p, u32 off)
@@ -180,7 +276,7 @@ static void exynos9810_usb_tune_hs(struct exynos9810_usbdrd_phy *p)
 	wr(p, v, USBCON_HSP_TUNE);
 }
 
-/* Equivalent of phy_exynos_usb_v3p1_enable() for the HS-only path */
+/* Equivalent of phy_exynos_usb_v3p1_enable() */
 static void exynos9810_usb_enable(struct exynos9810_usbdrd_phy *p)
 {
 	u32 v, hsp;
@@ -245,11 +341,13 @@ static void exynos9810_usb_enable(struct exynos9810_usbdrd_phy *p)
 		v |= LINKPORT_HUB_PORT_SEL_OCD_U3 | LINKPORT_HUB_PORT_SEL_OCD_U2;
 	wr(p, v, USBCON_LINK_PORT);
 
-	/* SuperSpeed side is not used: force the pipe3 signals for the link */
+	/* Force the pipe3 signals for the link until the SuperSpeed side is up */
 	v = rd(p, USBCON_LINK_CTRL);
 	v |= LINKCTRL_PIPE3_FORCE_EN | LINKCTRL_PIPE3_FORCE_RX_ELEC_IDLE;
 	v &= ~LINKCTRL_PIPE3_FORCE_PHY_STATUS;
 	wr(p, v, USBCON_LINK_CTRL);
+	v = rd(p, USBCON_CLKRST);
+	wr(p, v & ~CLKRST_LINK_PCLK_SEL, USBCON_CLKRST);
 
 	/* PMA disable */
 	v = rd(p, USBCON_COMBO_PMA_CTRL);
@@ -359,6 +457,329 @@ static const struct phy_ops exynos9810_usbdrd_phy_ops = {
 	.owner		= THIS_MODULE,
 };
 
+static void exynos9810_ss_rmw(void __iomem *reg, u32 clear, u32 set)
+{
+	writel((readl(reg) & ~clear) | set, reg);
+}
+
+/* Receiver and transmitter settings of the board (vendor "ss_tune" table) */
+static void exynos9810_ss_tune(struct exynos9810_usbdrd_phy *p)
+{
+	void __iomem *pma = p->pma;
+
+	/* transmitter: de-emphasis 7, amplitude 0, current boost 3 (code 1) */
+	writel(FIELD_PREP(TRSV0C_TX_DE_EMP_LVL, 7) |
+	       FIELD_PREP(TRSV0C_TX_DRVR_LVL, 0), pma + PMA_TRSV_R0C);
+	exynos9810_ss_rmw(pma + PMA_TRSV_R59, TRSV59_TX_IUP_CTRL,
+			  FIELD_PREP(TRSV59_TX_IUP_CTRL, 1));
+	exynos9810_ss_rmw(pma + PMA_TRSV_R56, TRSV56_LFPS_IUP_CTRL,
+			  FIELD_PREP(TRSV56_LFPS_IUP_CTRL, 1));
+
+	/* receiver: squelch threshold, then the equaliser */
+	exynos9810_ss_rmw(pma + PMA_TRSV_R0A, TRSV0A_CAL_OFFSET_DIFP,
+			  FIELD_PREP(TRSV0A_CAL_OFFSET_DIFP, 4));
+	exynos9810_ss_rmw(pma + PMA_TRSV_R0B, TRSV0B_CAL_OFFSET_DIFN,
+			  FIELD_PREP(TRSV0B_CAL_OFFSET_DIFN, 4));
+	exynos9810_ss_rmw(pma + PMA_TRSV_R02, TRSV02_LEQ_CSEL_GEN2,
+			  FIELD_PREP(TRSV02_LEQ_CSEL_GEN2, 7));
+	exynos9810_ss_rmw(pma + PMA_TRSV_R03,
+			  TRSV03_LEQ_RSEL_GEN1 | TRSV03_LEQ_RSEL_GEN2,
+			  FIELD_PREP(TRSV03_LEQ_RSEL_GEN2, 5));
+	exynos9810_ss_rmw(pma + PMA_TRSV_R01,
+			  TRSV01_LEQ_ISEL_GEN2 | TRSV01_CTLE_SEL,
+			  FIELD_PREP(TRSV01_CTLE_SEL, 3));
+}
+
+static void exynos9810_ss_pcs_setup(struct exynos9810_usbdrd_phy *p)
+{
+	void __iomem *pcs = p->pcs;
+
+	/* avoid false receiver detection */
+	exynos9810_ss_rmw(pcs + PCS_FRONT_END_MODE_VEC, 0, PCS_EN_REALIGN);
+
+	/* elastic buffer thresholds */
+	writel(FIELD_PREP(PCS_SKP_REMOVE_TH, 0x13) |
+	       FIELD_PREP(PCS_SKP_INSERT_TH, 0xa) |
+	       FIELD_PREP(PCS_NUM_INIT_BUFFERING, 0xb), pcs + PCS_EBUF_PARAM);
+
+	exynos9810_ss_rmw(pcs + PCS_BACK_END_MODE_VEC, PCS_DISABLE_DATA_MASK, 0);
+	writel(FIELD_PREP(PCS_COMP_EN_ASSERT, 0x3f), pcs + PCS_DET_COMP_EN_SET);
+
+	/* keep the bandgap on in P3 */
+	exynos9810_ss_rmw(pcs + PCS_OUT_VEC_3, PCS_DYN_CON_BGR_BIAS,
+			  PCS_SEL_OUT_BGR_BIAS);
+}
+
+static void exynos9810_ss_pma_setup(struct exynos9810_usbdrd_phy *p, bool port1)
+{
+	void __iomem *pma = p->pma;
+
+	/* receiver detection off while the PHY is being set up */
+	exynos9810_ss_rmw(pma + PMA_TRSV_R24, 0, TRSV24_MAN_TX_RCV_DET_EN);
+
+	exynos9810_ss_pcs_setup(p);
+
+	/* PLL */
+	writel(0x44, pma + PMA_CMN_R0E);
+	writel(0xff, pma + PMA_CMN_R0F);
+	writel(0xc8, pma + PMA_CMN_R10);
+	writel(0x30, pma + PMA_CMN_R25);
+	writel(0x4f, pma + PMA_CMN_R26);
+	writel(0xdc, pma + PMA_CMN_R27);
+	writel(0x85, pma + PMA_TRSV_R23);
+	exynos9810_ss_rmw(pma + PMA_CMN_R24, 0, CMN24_SSC_EN);
+
+	/* the lanes in use depend on which way round the plug is */
+	if (!port1) {
+		writel(0, pma + PMA_DP_R16);
+		writel(0, pma + PMA_DP_R1A);
+		exynos9810_ss_rmw(pma + PMA_CMN_R2C, 0,
+				  CMN2C_MAN_USBDP_MODE | CMN2C_MAN_USBDP_MODE_EN);
+		exynos9810_ss_rmw(pma + PMA_CMN_R2D,
+				  CMN2D_USB_TX3_SEL | CMN2D_LCPLL_SSCDIV,
+				  CMN2D_USB_TX1_SEL |
+				  FIELD_PREP(CMN2D_LCPLL_SSCDIV, 1));
+		exynos9810_ss_rmw(pma + PMA_DP_RB3, DPB3_LANE_PORT1,
+				  DPB3_LANE_PORT0);
+	} else {
+		writel(0, pma + PMA_DP_R56);
+		writel(0, pma + PMA_DP_R5A);
+		exynos9810_ss_rmw(pma + PMA_CMN_R2C, CMN2C_MAN_USBDP_MODE,
+				  CMN2C_MAN_USBDP_MODE_EN);
+		exynos9810_ss_rmw(pma + PMA_CMN_R2D,
+				  CMN2D_USB_TX1_SEL | CMN2D_LCPLL_SSCDIV,
+				  CMN2D_USB_TX3_SEL |
+				  FIELD_PREP(CMN2D_LCPLL_SSCDIV, 1));
+		exynos9810_ss_rmw(pma + PMA_DP_RB3, DPB3_LANE_PORT0,
+				  DPB3_LANE_PORT1);
+	}
+
+	/* LFPS receiver threshold and enable */
+	writel(0x49, pma + PMA_TRSV_R38);
+
+	/* manual CDR bandwidth */
+	exynos9810_ss_rmw(pma + PMA_TRSV_R1F, 0, TRSV1F_FBB_MAN_SEL);
+	writel(0x12, pma + PMA_TRSV_R21);
+
+	/* manual de-emphasis, transmitter current boost */
+	exynos9810_ss_rmw(pma + PMA_TRSV_R0D, 0, TRSV0D_MAN_DE_EMP_EN);
+	exynos9810_ss_rmw(pma + PMA_TRSV_R56, 0, TRSV56_LFPS_IUP_CTRL_EN);
+
+	exynos9810_ss_tune(p);
+
+	/* debounce of the signal valid output */
+	writel(0x0f, pma + PMA_TRSV_R34);
+
+	exynos9810_ss_rmw(pma + PMA_TRSV_R24, TRSV24_MAN_TX_RCV_DET_EN, 0);
+	writel(0x78, pma + PMA_TRSV_R3D);
+}
+
+/* Give the controller a quiet PIPE3 interface and power the PMA down */
+static void exynos9810_ss_stop(struct exynos9810_usbdrd_phy *p)
+{
+	u32 v;
+
+	v = rd(p, USBCON_LINK_CTRL);
+	v |= LINKCTRL_PIPE3_FORCE_EN | LINKCTRL_PIPE3_FORCE_RX_ELEC_IDLE;
+	v &= ~LINKCTRL_PIPE3_FORCE_PHY_STATUS;
+	wr(p, v, USBCON_LINK_CTRL);
+
+	v = rd(p, USBCON_CLKRST);
+	wr(p, v & ~CLKRST_LINK_PCLK_SEL, USBCON_CLKRST);
+	udelay(10);
+
+	v = rd(p, USBCON_COMBO_PMA_CTRL);
+	wr(p, v | PMA_LOW_PWRN, USBCON_COMBO_PMA_CTRL);
+
+	p->ss_on = false;
+}
+
+static void exynos9810_ss_start(struct exynos9810_usbdrd_phy *p)
+{
+	bool port1 = gpiod_get_value_cansleep(p->port_gpio);
+	u32 v, cmn, trsv;
+	int ret;
+
+	/* power up, then reset everything */
+	v = rd(p, USBCON_COMBO_PMA_CTRL);
+	v &= ~PMA_LOW_PWRN;
+	wr(p, v, USBCON_COMBO_PMA_CTRL);
+	udelay(1);
+	v |= PMA_APB_SW_RST | PMA_INIT_SW_RST | PMA_CMN_SW_RST | PMA_TRSV_SW_RST;
+	wr(p, v, USBCON_COMBO_PMA_CTRL);
+	udelay(1);
+	/* registers reachable, 26 MHz reference from the clock core */
+	v &= ~(PMA_APB_SW_RST | PMA_INIT_SW_RST | PMA_PLL_REF_REQ | PMA_REF_FREQ);
+	v |= FIELD_PREP(PMA_REF_FREQ, 1);
+	wr(p, v, USBCON_COMBO_PMA_CTRL);
+
+	v = rd(p, USBCON_LINK_CTRL);
+	wr(p, v & ~LINKCTRL_PIPE3_FORCE_EN, USBCON_LINK_CTRL);
+
+	exynos9810_ss_pma_setup(p, port1);
+
+	v = rd(p, USBCON_COMBO_PMA_CTRL);
+	v &= ~(PMA_CMN_SW_RST | PMA_TRSV_SW_RST);
+	wr(p, v, USBCON_COMBO_PMA_CTRL);
+	udelay(200);
+
+	/* run the link from the PIPE3 clock */
+	v = rd(p, USBCON_CLKRST);
+	wr(p, v | CLKRST_LINK_PCLK_SEL, USBCON_CLKRST);
+
+	p->ss_on = true;
+
+	ret = readl_poll_timeout(p->pma + PMA_CMN_R2F, cmn,
+				 cmn & CMN2F_PLL_LOCK_DONE, 10, 1000);
+	trsv = readl(p->pma + PMA_TRSV_R4B);
+	if (ret)
+		dev_warn(p->dev, "SuperSpeed PLL not locked: cmn %#x trsv %#x\n",
+			 cmn, trsv);
+	else
+		dev_info(p->dev, "SuperSpeed on, port %d (plug %s)\n", port1,
+			 p->orientation == TYPEC_ORIENTATION_REVERSE ?
+			 "reversed" : "normal");
+}
+
+/*
+ * The plug orientation is only known, and the combo PHY only needed, while
+ * something is plugged in.
+ */
+static void exynos9810_ss_update(struct exynos9810_usbdrd_phy *p)
+{
+	lockdep_assert_held(&p->ss_lock);
+
+	if (p->ss_on)
+		exynos9810_ss_stop(p);
+	if (p->ss_init && p->orientation != TYPEC_ORIENTATION_NONE)
+		exynos9810_ss_start(p);
+}
+
+static int exynos9810_ss_phy_init(struct phy *phy)
+{
+	struct exynos9810_usbdrd_phy *p = phy_get_drvdata(phy);
+	int ret;
+
+	ret = clk_prepare_enable(p->clk_bus);
+	if (ret)
+		return ret;
+
+	/* the PMA and PCS registers need the isolation released */
+	ret = regmap_update_bits(p->pmu, p->pmu_offset_dp,
+				 PMU_USBDP_PHY_CONTROL_MASK,
+				 PMU_USBDP_PHY_CONTROL_MASK);
+	if (ret) {
+		clk_disable_unprepare(p->clk_bus);
+		return ret;
+	}
+
+	guard(mutex)(&p->ss_lock);
+	p->ss_init = true;
+	exynos9810_ss_update(p);
+
+	return 0;
+}
+
+static int exynos9810_ss_phy_exit(struct phy *phy)
+{
+	struct exynos9810_usbdrd_phy *p = phy_get_drvdata(phy);
+
+	scoped_guard(mutex, &p->ss_lock) {
+		p->ss_init = false;
+		exynos9810_ss_update(p);
+	}
+
+	regmap_update_bits(p->pmu, p->pmu_offset_dp,
+			   PMU_USBDP_PHY_CONTROL_MASK, 0);
+	clk_disable_unprepare(p->clk_bus);
+
+	return 0;
+}
+
+static const struct phy_ops exynos9810_ss_phy_ops = {
+	.init		= exynos9810_ss_phy_init,
+	.exit		= exynos9810_ss_phy_exit,
+	.owner		= THIS_MODULE,
+};
+
+static int exynos9810_ss_orientation_set(struct typec_switch_dev *sw,
+					 enum typec_orientation orientation)
+{
+	struct exynos9810_usbdrd_phy *p = typec_switch_get_drvdata(sw);
+
+	guard(mutex)(&p->ss_lock);
+	if (p->orientation != orientation) {
+		p->orientation = orientation;
+		exynos9810_ss_update(p);
+	}
+
+	return 0;
+}
+
+static void exynos9810_ss_switch_unregister(void *data)
+{
+	typec_switch_unregister(data);
+}
+
+/* The SuperSpeed half is optional: without it the port stays at high speed */
+static int exynos9810_ss_probe(struct platform_device *pdev,
+			       struct exynos9810_usbdrd_phy *p)
+{
+	struct device *dev = &pdev->dev;
+	struct typec_switch_desc desc = { };
+	struct typec_switch_dev *sw;
+	int ret;
+
+	if (!platform_get_resource_byname(pdev, IORESOURCE_MEM, "pma"))
+		return 0;
+
+	p->pma = devm_platform_ioremap_resource_byname(pdev, "pma");
+	if (IS_ERR(p->pma))
+		return PTR_ERR(p->pma);
+	p->pcs = devm_platform_ioremap_resource_byname(pdev, "pcs");
+	if (IS_ERR(p->pcs))
+		return PTR_ERR(p->pcs);
+
+	ret = of_property_read_u32_index(dev->of_node, "samsung,pmu-syscon", 2,
+					 &p->pmu_offset_dp);
+	if (ret)
+		return dev_err_probe(dev, ret, "USB/DP PMU offset\n");
+
+	p->port_gpio = devm_gpiod_get(dev, "orientation", GPIOD_IN);
+	if (IS_ERR(p->port_gpio))
+		return dev_err_probe(dev, PTR_ERR(p->port_gpio),
+				     "orientation GPIO\n");
+
+	p->ss_phy = devm_phy_create(dev, NULL, &exynos9810_ss_phy_ops);
+	if (IS_ERR(p->ss_phy))
+		return dev_err_probe(dev, PTR_ERR(p->ss_phy), "create SS phy\n");
+	phy_set_drvdata(p->ss_phy, p);
+
+	desc.drvdata = p;
+	desc.fwnode = dev_fwnode(dev);
+	desc.set = exynos9810_ss_orientation_set;
+	sw = typec_switch_register(dev, &desc);
+	if (IS_ERR(sw))
+		return dev_err_probe(dev, PTR_ERR(sw), "orientation switch\n");
+
+	return devm_add_action_or_reset(dev, exynos9810_ss_switch_unregister, sw);
+}
+
+static struct phy *exynos9810_usbdrd_xlate(struct device *dev,
+					   const struct of_phandle_args *args)
+{
+	struct exynos9810_usbdrd_phy *p = dev_get_drvdata(dev);
+
+	switch (args->args[0]) {
+	case 0:
+		return p->phy;
+	case 1:
+		return p->ss_phy ?: ERR_PTR(-ENODEV);
+	default:
+		return ERR_PTR(-EINVAL);
+	}
+}
+
 /* The vendor tune table is "{dev, host}" pairs per parameter name */
 static const struct {
 	const char *prop;
@@ -404,6 +825,10 @@ static int exynos9810_usbdrd_phy_probe(struct platform_device *pdev)
 	if (!p)
 		return -ENOMEM;
 	p->dev = dev;
+	platform_set_drvdata(pdev, p);
+	ret = devm_mutex_init(dev, &p->ss_lock);
+	if (ret)
+		return ret;
 
 	p->regs = devm_platform_ioremap_resource(pdev, 0);
 	if (IS_ERR(p->regs))
@@ -439,8 +864,11 @@ static int exynos9810_usbdrd_phy_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, PTR_ERR(p->phy), "create phy\n");
 	phy_set_drvdata(p->phy, p);
 
-	provider = devm_of_phy_provider_register(dev, of_phy_simple_xlate);
-	dev_info(dev, "usbdrd phy registered: %d\n", PTR_ERR_OR_ZERO(provider));
+	ret = exynos9810_ss_probe(pdev, p);
+	if (ret)
+		return ret;
+
+	provider = devm_of_phy_provider_register(dev, exynos9810_usbdrd_xlate);
 
 	return PTR_ERR_OR_ZERO(provider);
 }
@@ -460,5 +888,5 @@ static struct platform_driver exynos9810_usbdrd_phy_driver = {
 };
 module_platform_driver(exynos9810_usbdrd_phy_driver);
 
-MODULE_DESCRIPTION("Samsung Exynos 9810 USB DRD PHY driver (HS only)");
+MODULE_DESCRIPTION("Samsung Exynos 9810 USB DRD PHY driver");
 MODULE_LICENSE("GPL");

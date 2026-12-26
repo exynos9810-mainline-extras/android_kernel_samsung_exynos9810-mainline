@@ -101,14 +101,16 @@ config PHY_EXYNOS9810_MIPI
 	  interfaces of the Exynos 9810.
 
 config PHY_EXYNOS9810_USBDRD
-	tristate "Exynos 9810 USB DRD PHY driver (high speed only)"
+	tristate "Exynos 9810 USB DRD PHY driver"
 	depends on (ARCH_EXYNOS && OF) || COMPILE_TEST
 	depends on HAS_IOMEM
+	depends on TYPEC || !TYPEC
 	select GENERIC_PHY
 	select MFD_SYSCON
 	help
-	  USB 2.0 side of the Exynos 9810 USB/DP combo PHY, ported from the
-	  vendor driver. SuperSpeed is not supported yet.
+	  USB 2.0 PHY and SuperSpeed side of the USB/DP combo PHY of the
+	  Exynos 9810, ported from the vendor driver. DisplayPort is not
+	  supported.
 
 config PHY_EXYNOS5250_SATA
 	tristate "Exynos5250 Sata SerDes/PHY driver"
