@@ -807,7 +807,7 @@ exynos9810_panel_write_panel_locked(struct exynos9810_panel *pan,
 		return ret;
 
 	pan->panel_enabled = enabled;
-	dev_info(pan->dev, "panel display %s\n",
+	dev_dbg(pan->dev, "panel display %s\n",
 		 enabled ? "on" : "off");
 	return disable_ret;
 }

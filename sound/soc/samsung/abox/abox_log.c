@@ -294,7 +294,7 @@ static void abox_log_register_buffer_work_func(struct work_struct *work)
 	abox_log_buffer_info_new.id = 0;
 	abox_log_buffer_info_new.log_buffer = NULL;
 
-	dev_info(dev, "%s(%d)\n", __func__, id);
+	dev_dbg(dev, "%s(%d)\n", __func__, id);
 
 	info = vmalloc(sizeof(*info));
 	mutex_init(&info->lock);

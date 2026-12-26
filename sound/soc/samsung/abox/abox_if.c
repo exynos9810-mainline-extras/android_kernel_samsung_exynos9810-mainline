@@ -139,7 +139,7 @@ static int abox_dsif_set_bclk_ratio(struct snd_soc_dai *dai, unsigned int ratio)
 	unsigned int rate;
 	int ret;
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	rate = dai->symmetric_rate;
 
@@ -166,7 +166,7 @@ static int abox_dsif_set_fmt(struct snd_soc_dai *dai, unsigned int fmt)
 	unsigned int ctrl;
 	int ret = 0;
 
-	dev_info(dev, "%s(0x%08x)\n", __func__, fmt);
+	dev_dbg(dev, "%s(0x%08x)\n", __func__, fmt);
 
 	pm_runtime_get_sync(dev);
 
@@ -215,7 +215,7 @@ static int abox_dsif_set_channel_map(struct snd_soc_dai *dai,
 	struct abox_if_data *data = snd_soc_dai_get_drvdata(dai);
 	struct snd_soc_component *cmpnt = data->cmpnt;
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	snd_soc_component_update_bits(cmpnt, ABOX_DSIF_CTRL, ABOX_ORDER_MASK,
 			(tx_slot[0] ? 1 : 0) << ABOX_ORDER_L);
@@ -301,7 +301,7 @@ static int abox_uaif_set_fmt(struct snd_soc_dai *dai, unsigned int fmt)
 	unsigned int ctrl0, ctrl1;
 	int ret = 0;
 
-	dev_info(dev, "%s(0x%08x)\n", __func__, fmt);
+	dev_dbg(dev, "%s(0x%08x)\n", __func__, fmt);
 
 	pm_runtime_get_sync(dev);
 
@@ -368,7 +368,7 @@ static int abox_uaif_set_tristate(struct snd_soc_dai *dai, int tristate)
 	int id = data->id;
 	enum qchannel clk;
 
-	dev_info(dev, "%s(%d)\n", __func__, tristate);
+	dev_dbg(dev, "%s(%d)\n", __func__, tristate);
 
 	switch (id) {
 	case 0:
@@ -612,7 +612,7 @@ static int abox_if_config_put(struct snd_kcontrol *kcontrol,
 	unsigned int reg = mc->reg;
 	unsigned int val = ucontrol->value.integer.value[0];
 
-	dev_info(dev, "%s(0x%08x, %u)\n", __func__, reg, val);
+	dev_dbg(dev, "%s(0x%08x, %u)\n", __func__, reg, val);
 
 	data->config[reg] = val;
 
@@ -636,7 +636,7 @@ static int abox_if_cmpnt_probe(struct snd_soc_component *cmpnt)
 	struct snd_kcontrol_new *control;
 	int i;
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	controls = devm_kmemdup(dev, abox_if_controls,
 			sizeof(abox_if_controls), GFP_KERNEL);
@@ -665,7 +665,7 @@ static void abox_if_cmpnt_remove(struct snd_soc_component *cmpnt)
 {
 	struct device *dev = cmpnt->dev;
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 }
 
 static const struct snd_soc_component_driver abox_if_cmpnt = {

@@ -589,11 +589,11 @@ void set_proximity_threshold(struct ssp_data *data)
 	}
 
 #if defined(CONFIG_SENSORS_SSP_PROX_AUTOCAL_AMS)
-	pr_info("[SSP]: Proximity Threshold - %u, %u, %u, %u\n",
+	pr_debug("[SSP]: Proximity Threshold - %u, %u, %u, %u\n",
 		data->uProxHiThresh, data->uProxLoThresh,
 		data->uProxHiThresh_detect, data->uProxLoThresh_detect);
 #else
-	pr_info("[SSP]: Proximity Threshold - %u, %u\n",
+	pr_debug("[SSP]: Proximity Threshold - %u, %u\n",
 		data->uProxHiThresh, data->uProxLoThresh);
 #endif
 }

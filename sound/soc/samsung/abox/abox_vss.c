@@ -27,7 +27,7 @@ int abox_vss_notify_call(struct device *dev, struct abox_data *data, int en)
 {
 	int ret = 0;
 
-	dev_info(dev, "%s(%d)\n", __func__, en);
+	dev_dbg(dev, "%s(%d)\n", __func__, en);
 
 	if (en) {
 		if (IS_ENABLED(CONFIG_SOC_EXYNOS9810)) {

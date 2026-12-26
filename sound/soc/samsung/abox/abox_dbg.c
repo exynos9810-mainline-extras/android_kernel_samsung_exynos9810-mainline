@@ -326,7 +326,7 @@ void abox_dbg_dump_simple(struct device *dev, struct abox_data *data,
 	struct abox_gic_data *gic_data = dev_get_drvdata(data->dev_gic);
 	int i;
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	if (!abox_is_on()) {
 		dev_info(dev, "%s is skipped due to no power\n", __func__);
@@ -368,7 +368,7 @@ void abox_dbg_report_status(struct device *dev, bool ok)
 	char env[32] = {0,};
 	char *envp[2] = {env, NULL};
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	if (ok)
 		atomic_set(&abox_error_count, 0);

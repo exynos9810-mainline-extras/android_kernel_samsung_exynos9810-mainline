@@ -248,7 +248,7 @@ static void abox_dump_register_buffer_work_func(struct work_struct *work)
 			ARRAY_SIZE(abox_dump_list); info++) {
 		id = info->id;
 		if (info->dev && !abox_dump_get_buffer_info(id)) {
-			dev_info(info->dev, "%s(%d, %s, %#zx)\n", __func__,
+			dev_dbg(info->dev, "%s(%d, %s, %#zx)\n", __func__,
 					id, info->name, info->buffer.bytes);
 			list_add_tail(&info->list, &abox_dump_list_head);
 			platform_device_register_data(info->dev,

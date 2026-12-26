@@ -48,7 +48,7 @@ int abox_gic_register_irq_handler(struct device *dev, unsigned int irq,
 {
 	struct abox_gic_data *data = dev_get_drvdata(dev);
 
-	dev_info(dev, "%s(%u, %pf)\n", __func__, irq, handler);
+	dev_dbg(dev, "%s(%u, %pf)\n", __func__, irq, handler);
 
 	if (irq >= ARRAY_SIZE(data->handler)) {
 		dev_err(dev, "invalid irq: %d\n", irq);
@@ -66,7 +66,7 @@ int abox_gic_unregister_irq_handler(struct device *dev, unsigned int irq)
 {
 	struct abox_gic_data *data = dev_get_drvdata(dev);
 
-	dev_info(dev, "%s(%u)\n", __func__, irq);
+	dev_dbg(dev, "%s(%u)\n", __func__, irq);
 
 	if (irq >= ARRAY_SIZE(data->handler)) {
 		dev_err(dev, "invalid irq: %d\n", irq);
@@ -130,7 +130,7 @@ void abox_gic_init_gic(struct device *dev)
 	unsigned long arg;
 	int i, ret;
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 #ifdef GIC_IS_SECURE_FREE
 	writel(0x000000FF, data->gicc_base + GIC_CPU_PRIMASK);
@@ -168,7 +168,7 @@ int abox_gic_enable_irq(struct device *dev)
 	struct abox_gic_data *data = dev_get_drvdata(dev);
 
 	if (likely(data->disabled)) {
-		dev_info(dev, "%s\n", __func__);
+		dev_dbg(dev, "%s\n", __func__);
 
 		data->disabled = false;
 		enable_irq(data->irq);
@@ -181,7 +181,7 @@ int abox_gic_disable_irq(struct device *dev)
 	struct abox_gic_data *data = dev_get_drvdata(dev);
 
 	if (likely(!data->disabled)) {
-		dev_info(dev, "%s\n", __func__);
+		dev_dbg(dev, "%s\n", __func__);
 
 		data->disabled = true;
 		disable_irq(data->irq);
@@ -196,7 +196,7 @@ static int samsung_abox_gic_probe(struct platform_device *pdev)
 	struct abox_gic_data *data;
 	int ret;
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	data = devm_kzalloc(dev, sizeof(struct abox_gic_data), GFP_KERNEL);
 	if (!data)

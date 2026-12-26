@@ -1246,7 +1246,7 @@ static int abox_cmpnt_probe(struct snd_soc_component *component)
 	struct device *dev = component->dev;
 	struct abox_data *data = dev_get_drvdata(dev);
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	data->cmpnt = component;
 	snd_soc_component_update_bits(component, ABOX_SPUM_CTRL0,
@@ -1261,7 +1261,7 @@ static void abox_cmpnt_remove(struct snd_soc_component *component)
 	struct device *dev = component->dev;
 	struct abox_data *data = dev_get_drvdata(dev);
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	/*
 	 * The platform device owns this devm-managed regmap.  A sound-card
@@ -1322,7 +1322,7 @@ static int abox_sample_rate_put(struct snd_kcontrol *kcontrol,
 	unsigned int reg = mc->reg;
 	unsigned int val = (unsigned int)ucontrol->value.integer.value[0];
 
-	dev_info(dev, "%s(0x%08x, %u)\n", __func__, reg, val);
+	dev_dbg(dev, "%s(0x%08x, %u)\n", __func__, reg, val);
 
 	return abox_sample_rate_put_ipc(dev, val, reg);
 }
@@ -1383,7 +1383,7 @@ static int abox_bit_width_put(struct snd_kcontrol *kcontrol,
 	unsigned int reg = mc->reg;
 	unsigned int val = (unsigned int)ucontrol->value.integer.value[0];
 
-	dev_info(dev, "%s(0x%08x, %u)\n", __func__, reg, val);
+	dev_dbg(dev, "%s(0x%08x, %u)\n", __func__, reg, val);
 
 	return abox_bit_width_put_ipc(dev, val, reg);
 }
@@ -1417,7 +1417,7 @@ static int abox_sample_rate_min_put(struct snd_kcontrol *kcontrol,
 	unsigned int reg = mc->reg;
 	unsigned int val = (unsigned int)ucontrol->value.integer.value[0];
 
-	dev_info(dev, "%s(0x%08x, %u)\n", __func__, reg, val);
+	dev_dbg(dev, "%s(0x%08x, %u)\n", __func__, reg, val);
 
 	abox_set_sif_rate_min(data, reg, val);
 
@@ -1453,7 +1453,7 @@ static int abox_bit_width_min_put(struct snd_kcontrol *kcontrol,
 	unsigned int reg = mc->reg;
 	unsigned int val = (unsigned int)ucontrol->value.integer.value[0];
 
-	dev_info(dev, "%s(0x%08x, %u)\n", __func__, reg, val);
+	dev_dbg(dev, "%s(0x%08x, %u)\n", __func__, reg, val);
 
 	abox_set_sif_width_min(data, reg, val);
 
@@ -1489,7 +1489,7 @@ static int abox_auto_config_put(struct snd_kcontrol *kcontrol,
 	unsigned int reg = mc->reg;
 	unsigned int val = (unsigned int)ucontrol->value.integer.value[0];
 
-	dev_info(dev, "%s(0x%08x, %u)\n", __func__, reg, val);
+	dev_dbg(dev, "%s(0x%08x, %u)\n", __func__, reg, val);
 
 	abox_set_sif_auto_config(data, reg, !!val);
 
@@ -1549,7 +1549,7 @@ static int abox_erap_handler_put(struct snd_kcontrol *kcontrol,
 	enum ABOX_ERAP_TYPE type = (enum ABOX_ERAP_TYPE)mc->reg;
 	unsigned int val = (unsigned int)ucontrol->value.integer.value[0];
 
-	dev_info(dev, "%s(%u, %d)\n", __func__, val, type);
+	dev_dbg(dev, "%s(%u, %d)\n", __func__, val, type);
 
 	return abox_erap_handler_put_ipc(dev, type, val);
 }
@@ -1600,7 +1600,7 @@ static int abox_audio_mode_put(struct snd_kcontrol *kcontrol,
 		return -EINVAL;
 
 	mode = snd_soc_enum_item_to_val(e, item[0]);
-	dev_info(dev, "%s(%u)\n", __func__, mode);
+	dev_dbg(dev, "%s(%u)\n", __func__, mode);
 
 	return abox_audio_mode_put_ipc(dev, mode);
 }
@@ -1667,7 +1667,7 @@ static int abox_sound_type_put(struct snd_kcontrol *kcontrol,
 		return -EINVAL;
 
 	type = snd_soc_enum_item_to_val(e, item[0]);
-	dev_info(dev, "%s(%d)\n", __func__, type);
+	dev_dbg(dev, "%s(%d)\n", __func__, type);
 
 	return abox_sound_type_put_ipc(dev, type);
 }
@@ -3667,7 +3667,7 @@ int abox_request_cpu_gear(struct device *dev, struct abox_data *data,
 	unsigned int old_id, old_gear;
 	size_t len = ARRAY_SIZE(data->cpu_gear_requests);
 
-	dev_info(dev, "%s(%x, %u)\n", __func__, id, gear);
+	dev_dbg(dev, "%s(%x, %u)\n", __func__, id, gear);
 
 	for (request = data->cpu_gear_requests;
 			request - data->cpu_gear_requests < len
@@ -3756,7 +3756,7 @@ int abox_request_int_freq(struct device *dev, struct abox_data *data,
 {
 	struct abox_qos_request *request;
 
-	dev_info(dev, "%s(%x, %u)\n", __func__, id, int_freq);
+	dev_dbg(dev, "%s(%x, %u)\n", __func__, id, int_freq);
 
 	if (!id)
 		id = DEFAULT_INT_FREQ_ID;
@@ -3815,7 +3815,7 @@ static int abox_request_mif_freq(struct device *dev, struct abox_data *data,
 {
 	struct abox_qos_request *request;
 
-	dev_info(dev, "%s(%x, %u)\n", __func__, id, mif_freq);
+	dev_dbg(dev, "%s(%x, %u)\n", __func__, id, mif_freq);
 
 	if (!id)
 		id = DEFAULT_MIF_FREQ_ID;
@@ -3891,7 +3891,7 @@ int abox_request_lit_freq(struct device *dev, struct abox_data *data,
 	wmb(); /* value is read after id in reading function */
 	request->id = id;
 
-	dev_info(dev, "%s(%x, %u)\n", __func__, id, freq);
+	dev_dbg(dev, "%s(%x, %u)\n", __func__, id, freq);
 
 	if (request - data->lit_requests >= ARRAY_SIZE(data->lit_requests)) {
 		dev_err(dev, "%s: out of index. id=%x, freq=%u\n",
@@ -3951,7 +3951,7 @@ int abox_request_big_freq(struct device *dev, struct abox_data *data,
 	if ((request->id == id) && (request->value == freq))
 		return 0;
 
-	dev_info(dev, "%s(%x, %u)\n", __func__, id, freq);
+	dev_dbg(dev, "%s(%x, %u)\n", __func__, id, freq);
 
 	request->value = freq;
 	wmb(); /* value is read after id in reading function */
@@ -4016,7 +4016,7 @@ int abox_request_hmp_boost(struct device *dev, struct abox_data *data,
 	if ((request->id == id) && (request->value == on))
 		return 0;
 
-	dev_info(dev, "%s(%x, %u)\n", __func__, id, on);
+	dev_dbg(dev, "%s(%x, %u)\n", __func__, id, on);
 
 	request->value = on;
 	wmb(); /* value is read after id in reading function */
@@ -4072,7 +4072,7 @@ int abox_iommu_map(struct device *dev, unsigned long iova,
 	struct abox_data *data = dev_get_drvdata(dev);
 	int ret;
 
-	dev_info(dev, "%s(%lx, %pa, %zx)\n", __func__, iova, &paddr, size);
+	dev_dbg(dev, "%s(%lx, %pa, %zx)\n", __func__, iova, &paddr, size);
 
 	ret = abox_iommu_map_legacy(data->iommu_domain, iova, paddr, size, 0);
 	if (ret < 0) {
@@ -4143,7 +4143,7 @@ int abox_iommu_unmap(struct device *dev, unsigned long iova,
 	struct abox_data *data = dev_get_drvdata(dev);
 	int ret;
 
-	dev_info(dev, "%s(%lx, %pa, %zx)\n", __func__, iova, &paddr, size);
+	dev_dbg(dev, "%s(%lx, %pa, %zx)\n", __func__, iova, &paddr, size);
 
 	ret = iommu_unmap(data->iommu_domain, iova, size);
 	if (ret < 0) {
@@ -4658,7 +4658,7 @@ static void abox_restore_data(struct device *dev)
 	struct abox_data *data = dev_get_drvdata(dev);
 	int i;
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	for (i = SET_MIXER_SAMPLE_RATE; i <= SET_INMUX4_SAMPLE_RATE; i++)
 		abox_sample_rate_put_ipc(dev,
@@ -5406,7 +5406,7 @@ static int abox_download_firmware(struct platform_device *pdev)
 	struct abox_data *data = platform_get_drvdata(pdev);
 	struct device *dev = &pdev->dev;
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	if (unlikely(!data->firmware_sram)) {
 		const struct firmware *fw;
@@ -5494,7 +5494,7 @@ int abox_ima_claim(struct device *dev, struct abox_data *data,
 	phys_addr_t paddr;
 	int ret;
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	mutex_lock(&data->ima_lock);
 
@@ -5604,7 +5604,7 @@ static int abox_ima_reclaim(struct ima_client *client, struct device *dev,
 	struct abox_data *data = priv;
 	long ret;
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	mutex_lock(&data->ima_lock);
 
@@ -5703,7 +5703,7 @@ static void __abox_control_l2c(struct abox_data *data, bool enable)
 	if (data->l2c_enabled == enable)
 		return;
 
-	dev_info(dev, "%s(%d)\n", __func__, enable);
+	dev_dbg(dev, "%s(%d)\n", __func__, enable);
 
 	data->l2c_controlled = false;
 
@@ -5765,7 +5765,7 @@ int abox_request_l2c(struct device *dev, struct abox_data *data,
 	if (!abox_test_quirk(data, ABOX_QUIRK_BIT_SHARE_VTS_SRAM))
 		return 0;
 
-	dev_info(dev, "%s(%#lx, %d)\n", __func__, (unsigned long)id, on);
+	dev_dbg(dev, "%s(%#lx, %d)\n", __func__, (unsigned long)id, on);
 
 	for (request = data->l2c_requests;
 			request - data->l2c_requests < length
@@ -5807,7 +5807,7 @@ static void abox_clear_l2c_requests(struct device *dev, struct abox_data *data)
 	if (!abox_test_quirk(data, ABOX_QUIRK_BIT_SHARE_VTS_SRAM))
 		return;
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	for (req = data->l2c_requests; req - data->l2c_requests < len &&
 			req->id; req++) {
@@ -5824,7 +5824,7 @@ static int abox_enable(struct device *dev)
 	unsigned int i, value;
 	int ret = 0;
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	ret = abox_iommu_sync_static(dev);
 	if (ret)
@@ -5922,7 +5922,7 @@ static int abox_disable(struct device *dev)
 	struct abox_data *data = dev_get_drvdata(dev);
 	enum calliope_state state = data->calliope_state;
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	data->calliope_state = CALLIOPE_DISABLING;
 	abox_cache_components(dev, data);
@@ -6174,7 +6174,7 @@ static int abox_itmon_notifier(struct notifier_block *nb,
 
 	if (itmon_data && itmon_data->dest && (strncmp("ABOX", itmon_data->dest,
 			sizeof("ABOX") - 1) == 0)) {
-		dev_info(dev, "%s(%lu)\n", __func__, action);
+		dev_dbg(dev, "%s(%lu)\n", __func__, action);
 		data->enabled = false;
 		return NOTIFY_OK;
 	}
@@ -6272,7 +6272,7 @@ static int samsung_abox_probe(struct platform_device *pdev)
 	phys_addr_t paddr;
 	int ret, i;
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	if (!shm_get_vss_base() || !shm_get_vss_size() ||
 	    !shm_get_vparam_base() || !shm_get_vparam_size())
@@ -6387,7 +6387,7 @@ static int samsung_abox_probe(struct platform_device *pdev)
 			&data->dram_base_phys, GFP_KERNEL);
 	if (!data->dram_base)
 		return -ENOMEM;
-	dev_info(dev, "%s(%#x) alloc\n", "dram firmware", DRAM_FIRMWARE_SIZE);
+	dev_dbg(dev, "%s(%#x) alloc\n", "dram firmware", DRAM_FIRMWARE_SIZE);
 	ret = abox_iommu_map_legacy(data->iommu_domain, IOVA_DRAM_FIRMWARE,
 				    data->dram_base_phys,
 			DRAM_FIRMWARE_SIZE, 0);
@@ -6399,7 +6399,7 @@ static int samsung_abox_probe(struct platform_device *pdev)
 			&data->iva_base_phys, GFP_KERNEL);
 	if (!data->iva_base)
 		return -ENOMEM;
-	dev_info(dev, "%s(%#x) alloc\n", "iva firmware", IVA_FIRMWARE_SIZE);
+	dev_dbg(dev, "%s(%#x) alloc\n", "iva firmware", IVA_FIRMWARE_SIZE);
 	ret = abox_iommu_map_legacy(data->iommu_domain, IOVA_IVA_FIRMWARE,
 				    data->iva_base_phys,
 			IVA_FIRMWARE_SIZE, 0);
@@ -6408,7 +6408,7 @@ static int samsung_abox_probe(struct platform_device *pdev)
 				"failed to map IVA firmware\n");
 
 	paddr = shm_get_vss_base();
-	dev_info(dev, "%s(%#x) alloc\n", "vss firmware", shm_get_vss_size());
+	dev_dbg(dev, "%s(%#x) alloc\n", "vss firmware", shm_get_vss_size());
 	ret = abox_iommu_map_legacy(data->iommu_domain, IOVA_VSS_FIRMWARE,
 				    paddr,
 			shm_get_vss_size(), 0);
@@ -6417,7 +6417,7 @@ static int samsung_abox_probe(struct platform_device *pdev)
 				"failed to map VSS firmware\n");
 
 	paddr = shm_get_vparam_base();
-	dev_info(dev, "%s(%#x) alloc\n", "vss parameter",
+	dev_dbg(dev, "%s(%#x) alloc\n", "vss parameter",
 			shm_get_vparam_size());
 	ret = abox_iommu_map_legacy(data->iommu_domain, IOVA_VSS_PARAMETER,
 				    paddr,
@@ -6613,7 +6613,7 @@ static void samsung_abox_remove(struct platform_device *pdev)
 	struct device *dev = &pdev->dev;
 	struct abox_data *data = platform_get_drvdata(pdev);
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 
 	pm_runtime_disable(dev);
 #ifndef CONFIG_PM
@@ -6632,7 +6632,7 @@ static void samsung_abox_shutdown(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 
-	dev_info(dev, "%s\n", __func__);
+	dev_dbg(dev, "%s\n", __func__);
 	pm_runtime_disable(dev);
 }
 

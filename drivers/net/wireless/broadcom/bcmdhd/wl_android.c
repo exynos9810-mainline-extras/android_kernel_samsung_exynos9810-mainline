@@ -10267,7 +10267,7 @@ int wl_android_priv_cmd(struct net_device *net, struct ifreq *ifr)
 	command[priv_cmd.total_len] = '\0';
 
 	if (wl_android_priv_cmd_log_enable_check(command)) {
-		DHD_ERROR(("wl_android_priv_cmd: Android private cmd \"%s\" on %s\n",
+		DHD_INFO(("wl_android_priv_cmd: Android private cmd \"%s\" on %s\n",
 			command, ifr->ifr_name));
 	}
 	else {

@@ -140,7 +140,7 @@ static void enable_sensor(struct ssp_data *data,
 		else
 			ret = send_instruction(data, ADD_SENSOR,
 				iSensorType, uBuf, 9);
-		pr_info("[SSP], delay %d, timeout %d, flag=%d, ret%d\n",
+		pr_debug("[SSP], delay %d, timeout %d, flag=%d, ret%d\n",
 			dMsDelay, maxBatchReportLatency, uBuf[8], ret);
 		if (ret <= 0) {
 			uNewEnable =
@@ -435,7 +435,7 @@ static ssize_t show_sensor_delay(struct device *dev,
 		snprintf(buf, PAGE_SIZE, "%lld\n", data->adDelayBuf[index]);
 	}
 
-	pr_err("[SSP]: %s, dev_name = %s index = %d\n", __func__, indio_dev->name, index);
+	pr_debug("[SSP]: %s, dev_name = %s index = %d\n", __func__, indio_dev->name, index);
 	return 0;
 }
 
@@ -454,7 +454,7 @@ static ssize_t set_sensor_delay(struct device *dev,
 		change_sensor_delay(data, index, delay);
 	}
 
-	pr_err("[SSP]: %s, dev_name = %s index = %d\n", __func__, indio_dev->name, index);
+	pr_debug("[SSP]: %s, dev_name = %s index = %d\n", __func__, indio_dev->name, index);
 	return 0;
 }
 
@@ -983,7 +983,7 @@ static long ssp_batch_ioctl(struct file *file, unsigned int cmd,
 		}
 	}
 
-	pr_info("[SSP] batch %d: delay %lld, timeout %lld, flag %d, ret %d\n",
+	pr_debug("[SSP] batch %d: delay %lld, timeout %lld, flag %d, ret %d\n",
 		sensor_type, dNewDelay, batch.timeout, batch.flag, ret);
 	if (!batch.timeout)
 		return 0;

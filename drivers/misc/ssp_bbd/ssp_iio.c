@@ -122,7 +122,7 @@ static int ssp_push_iio_buffer(struct iio_dev *indio_dev, u64 timestamp, u8 *dat
 
 void report_meta_data(struct ssp_data *data, struct sensor_value *s)
 {
-	pr_info("[SSP]: %s - what: %d, sensor: %d\n", __func__,
+	pr_debug("[SSP]: %s - what: %d, sensor: %d\n", __func__,
 		s->meta_data.what, s->meta_data.sensor);
 
 	if (s->meta_data.sensor == ACCELEROMETER_SENSOR) {
