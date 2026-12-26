@@ -2232,10 +2232,9 @@ int fimc_is_group_stop(struct fimc_is_groupmgr *groupmgr,
 	sensor = device->sensor;
 	framemgr = GET_HEAD_GROUP_FRAMEMGR(group);
 	gtask = &groupmgr->gtask[group->id];
-	if (!framemgr) {
-		mgerr("framemgr is NULL", group, group);
+	/* the camera HAL closes the head first, which stops the whole chain */
+	if (!framemgr)
 		goto p_err;
-	}
 
 	if (!test_bit(FIMC_IS_GROUP_START, &group->state) &&
 		!test_bit(FIMC_IS_GROUP_START, &group->head->state)) {

@@ -2194,8 +2194,10 @@ static int dwc3_gadget_ep_dequeue(struct usb_ep *ep,
 		}
 	}
 
-	dev_err(dwc->dev, "request %p was not queued to %s\n",
-		request, ep->name);
+	/* FunctionFS takes its control request back in every unbind, queued or not */
+	if (dep->number > 1)
+		dev_err(dwc->dev, "request %p was not queued to %s\n",
+			request, ep->name);
 	ret = -EINVAL;
 out:
 	spin_unlock_irqrestore(&dwc->lock, flags);
