@@ -858,6 +858,7 @@
 		usbc {
 			compatible = "maxim,max77705-usbc";
 			usb-role-switch = <&dwc3>;
+			orientation-switch = <&usbdrd_phy>;
 		};
 
 		/* notification LED; channel 0 is wired to a white die that is not fitted */
@@ -1001,8 +1002,11 @@
 	status = "okay";
 };
 
-/* USB: dual role at high speed, switched by the Type-C controller; no SuperSpeed yet */
+/* USB: dual role, switched by the Type-C controller */
 &usbdrd_phy {
+	pinctrl-names = "default";
+	pinctrl-0 = <&usb_orientation>;
+	orientation-gpios = <&gpg0 4 GPIO_ACTIVE_LOW>;
 	status = "okay";
 };
 
@@ -1373,6 +1377,13 @@
 		samsung,pins = "gpg0-2";
 		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
 		samsung,pin-pud = <EXYNOS_PIN_PULL_DOWN>;
+	};
+
+	/* low: the plug uses the second pair of SuperSpeed lanes */
+	usb_orientation: usb-orientation-pins {
+		samsung,pins = "gpg0-4";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_INPUT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_UP>;
 	};
 };
 

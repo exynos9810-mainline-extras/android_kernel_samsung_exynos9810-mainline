@@ -853,11 +853,15 @@
 
 		usbdrd_phy: phy@11100000 {
 			compatible = "samsung,exynos9810-usbdrd-phy";
-			reg = <0x11100000 0x200>;
-			#phy-cells = <0>;
+			reg = <0x11100000 0x200>,
+			      <0x110a0000 0x1000>,
+			      <0x110b0000 0x800>;
+			reg-names = "phy", "pma", "pcs";
+			#phy-cells = <1>;
 			clocks = <&oscclk>, <&cmu_fsys0 CLK_MUX_CLKCMU_FSYS0_BUS_USER>;
 			clock-names = "ref", "bus";
-			samsung,pmu-syscon = <&pmu_system_controller 0x72c>;
+			samsung,pmu-syscon = <&pmu_system_controller 0x72c 0x704>;
+			orientation-switch;
 			samsung,common-block-disable;
 			samsung,vbus-not-used;
 			status = "disabled";
@@ -878,9 +882,9 @@
 				compatible = "snps,dwc3";
 				reg = <0x10c00000 0x10000>;
 				interrupts = <GIC_SPI 244 IRQ_TYPE_LEVEL_HIGH>;
-				phys = <&usbdrd_phy>;
-				phy-names = "usb2-phy";
-				maximum-speed = "high-speed";
+				phys = <&usbdrd_phy 0>, <&usbdrd_phy 1>;
+				phy-names = "usb2-phy", "usb3-phy";
+				maximum-speed = "super-speed";
 				dr_mode = "peripheral";
 				snps,quirk-frame-length-adjustment = <0x20>;
 				snps,dis-u2-freeclk-exists-quirk;
